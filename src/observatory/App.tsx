@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { CHRONICLE_THRESHOLD, type SimEvent } from '../core/events.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
-import type { FromHost, PlantView, Status, UniverseInfo } from '../sim-host/protocol.ts'
+import type { FromHost, MindView, PlantView, Status, UniverseInfo } from '../sim-host/protocol.ts'
+import { MindInspector, BeingsBar } from './MindInspector.tsx'
 import { GardenRenderer, type PickedCell } from './garden/renderer.ts'
 import { SPECIES } from '../world/plants.ts'
 import { BIOME_LABEL, CELL_METERS, METERS_PER_HEIGHT, altitudeTempOffset, getTerrain } from '../world/terrain.ts'
@@ -40,6 +41,17 @@ export function App() {
   const [plants, setPlants] = useState<PlantView[]>()
   const [fruits, setFruits] = useState<number[]>()
   const [picked, setPicked] = useState<PickedCell>()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [mind, setMind] = useState<MindView | null>(null)
+  const [mindMap, setMindMap] = useState(false)
+  const [followTick, setFollowTick] = useState(0)
+
+  const select = (id: string | null) => {
+    setSelected(id)
+    if (!id) setMind(null)
+    setFollowTick((n) => n + 1)
+    window.microcosmos.send({ type: 'watch', id })
+  }
 
   useEffect(() => {
     const off = window.microcosmos.onMessage((msg: FromHost) => {
@@ -71,6 +83,9 @@ export function App() {
           return
         case 'fruits':
           setFruits(msg.fruits)
+          return
+        case 'mind':
+          setMind(msg.mind)
           return
         case 'closed':
           return
@@ -113,12 +128,37 @@ export function App() {
 
       <main className="layout">
         {info && plants ? (
-          <Garden seed={info.seed} plants={plants} status={status} fruits={fruits} onPick={setPicked} />
+          <Garden
+            seed={info.seed}
+            plants={plants}
+            status={status}
+            fruits={fruits}
+            onPick={setPicked}
+            onSelectBeing={select}
+            selected={selected}
+            followTick={followTick}
+            mindMap={mindMap && mind && mind.id === selected ? mind.seen : null}
+          />
         ) : (
           <section className="garden" />
         )}
         <aside className="side">
-          {picked && info && <CellInspector cell={picked} seed={info.seed} fruits={fruits} plants={plants} status={status} />}
+          <BeingsBar beings={status?.beings ?? []} selected={selected} onSelect={select} />
+          <div className="inspectors">
+            {picked && info && (
+              <CellInspector cell={picked} seed={info.seed} fruits={fruits} plants={plants} status={status} onClose={() => setPicked(undefined)} />
+            )}
+            {selected && mind && mind.id === selected && (
+              <MindInspector
+                mind={mind}
+                tick={status?.tick ?? 0}
+                mindMap={mindMap}
+                onToggleMindMap={() => setMindMap((v) => !v)}
+                onFollow={() => setFollowTick((n) => n + 1)}
+                onClose={() => select(null)}
+              />
+            )}
+          </div>
           <Chronicle events={events} showRoutine={showRoutine} onToggle={() => setShowRoutine((v) => !v)} />
         </aside>
       </main>
@@ -169,16 +209,29 @@ function WeatherBadge({ status }: { status: Status }) {
 }
 
 /** O jardim em 2.5D. O renderizador vive fora do React; aqui só ligamos os dados. */
-function Garden(props: { seed: string; plants: PlantView[]; status?: Status; fruits?: number[]; onPick: (c?: PickedCell) => void }) {
+function Garden(props: {
+  seed: string
+  plants: PlantView[]
+  status?: Status
+  fruits?: number[]
+  onPick: (c?: PickedCell) => void
+  onSelectBeing: (id: string | null) => void
+  selected: string | null
+  followTick: number
+  mindMap: number[] | null
+}) {
   const hostRef = useRef<HTMLDivElement>(null)
   const garden = useRef<GardenRenderer | null>(null)
-  const { seed, plants, status, fruits, onPick } = props
+  const { seed, plants, status, fruits, onPick, onSelectBeing, selected, followTick, mindMap } = props
+  // O renderizador guarda os callbacks da primeira montagem; refs mantêm a versão atual.
+  const selectRef = useRef(onSelectBeing)
+  selectRef.current = onSelectBeing
 
   const [failed, setFailed] = useState<string>()
 
   useEffect(() => {
     try {
-      garden.current = new GardenRenderer(hostRef.current!, seed, plants, onPick)
+      garden.current = new GardenRenderer(hostRef.current!, seed, plants, onPick, (id) => selectRef.current(id))
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
       return
@@ -198,8 +251,16 @@ function Garden(props: { seed: string; plants: PlantView[]; status?: Status; fru
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed])
   useEffect(() => {
-    if (status) garden.current?.setStatus(status)
+    if (!status) return
+    garden.current?.setStatus(status)
+    garden.current?.setBeings(status.beings)
   }, [status])
+  useEffect(() => {
+    garden.current?.follow(selected)
+  }, [selected, followTick])
+  useEffect(() => {
+    garden.current?.setMindMap(mindMap)
+  }, [mindMap])
   useEffect(() => {
     if (fruits) garden.current?.setFruits(fruits)
   }, [fruits])
@@ -220,14 +281,15 @@ function Garden(props: { seed: string; plants: PlantView[]; status?: Status; fru
         <button title="Aproximar (+)" onClick={() => garden.current?.zoomBy(1.25)}>+</button>
         <button title="Afastar (−)" onClick={() => garden.current?.zoomBy(0.8)}>−</button>
       </div>
-      <div className="garden-hint">arraste para mover · roda do mouse para zoom · clique para inspecionar</div>
+      <div className="garden-hint">arraste para mover · roda do mouse para zoom · clique num habitante ou numa célula para inspecionar</div>
+      {mindMap && <div className="mindmap-hint">mapa mental: o escuro é o que ainda não foi visto</div>}
     </section>
   )
 }
 
 /** O criador vê tudo, inclusive o que os habitantes não sabem. */
-function CellInspector(props: { cell: PickedCell; seed: string; plants?: PlantView[]; fruits?: number[]; status?: Status }) {
-  const { cell, seed, plants, fruits, status } = props
+function CellInspector(props: { cell: PickedCell; seed: string; plants?: PlantView[]; fruits?: number[]; status?: Status; onClose: () => void }) {
+  const { cell, seed, plants, fruits, status, onClose } = props
   const t = getTerrain(seed)
   const plantIndex = cell.plant && plants ? plants.findIndex((p) => p.id === cell.plant!.id) : -1
   const currentFruits = plantIndex >= 0 ? (fruits?.[plantIndex] ?? cell.plant?.fruits) : undefined
@@ -237,6 +299,7 @@ function CellInspector(props: { cell: PickedCell; seed: string; plants?: PlantVi
     <section className="inspector">
       <h2>
         Célula {cell.x},{cell.y}
+        <button className="close" title="Fechar" onClick={onClose}>×</button>
       </h2>
       <dl>
         <dt>bioma</dt>

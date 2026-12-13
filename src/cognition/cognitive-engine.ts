@@ -96,7 +96,16 @@ export const cognitiveEngine: Engine<'minds'> = {
       let novelty = Math.min(0.3, fresh / 200)
 
       // 2. Lugares, plantas e água.
-      if (m.retrieval) {
+      if (m.retrieval?.water) {
+        // Foi buscar água num lugar lembrado, fora de vista: chegou a vê-la?
+        const [wx, wy] = m.retrieval.water
+        if (p.water.some(([x, y]) => Math.abs(x - wx) <= 3 && Math.abs(y - wy) <= 3)) {
+          m.stats.retrievals++
+          m.stats.retrievalHits++
+          improve('memory', 0.5)
+          m.retrieval = null
+        } else if (tick - m.retrieval.tick > 240) m.retrieval = null
+      } else if (m.retrieval) {
         // A lembrança estava certa? (foi buscar frutos num lugar lembrado)
         const seenNow = p.plants.find((pl) => pl.id === m.retrieval!.plantId)
         if (seenNow) {
@@ -126,6 +135,14 @@ export const cognitiveEngine: Engine<'minds'> = {
       if (p.water.length && first('sight:water', `${name} vê água pela primeira vez`, 0.55)) {
         novelty += 0.5
         improve('exploration', 0.5)
+      }
+
+      // Um plano deu certo quando o corpo chega perto do alvo planejado
+      // (para comer ou beber basta ficar ao lado, não em cima).
+      if (m.activePlan && Math.max(Math.abs(e.x - m.activePlan.x), Math.abs(e.y - m.activePlan.y)) <= 1) {
+        m.stats.plansArrived++
+        if (m.activePlan.length >= 6) improve('planning', Math.min(1, m.activePlan.length / 30))
+        m.activePlan = null
       }
 
       // 3. Resultados das ações do tick anterior.
@@ -160,13 +177,6 @@ export const cognitiveEngine: Engine<'minds'> = {
           if (first('drink', `${name} descobre que a água mata a sede`, 0.9)) {
             remember(m, { tick, kind: 'discovery', x: o.x, y: o.y, valence: 0.8, arousal: 0.6, note: 'a água mata a sede', novelty: 1 }, memCap)
             predictionError += 0.6
-          }
-        } else if (o.kind === 'arrived') {
-          m.stats.plansArrived++
-          const plan = m.activePlan
-          if (plan && plan.x === o.x && plan.y === o.y) {
-            if (plan.length >= 6) improve('planning', Math.min(1, plan.length / 30))
-            m.activePlan = null
           }
         } else if (o.kind === 'blocked') {
           m.stats.blocked++
@@ -295,6 +305,12 @@ export const cognitiveEngine: Engine<'minds'> = {
         const fromMemory = d.goal.kind === 'eat' && d.goal.reasons.some(([r]) => r.startsWith('lembrança'))
         if (fromMemory && d.goal.plantId !== undefined && m.retrieval?.plantId !== d.goal.plantId) {
           m.retrieval = { plantId: d.goal.plantId, tick }
+        }
+        if (d.goal.kind === 'drink' && d.goal.x !== undefined && d.goal.y !== undefined && !m.retrieval?.water) {
+          const gx = d.goal.x
+          const gy = d.goal.y
+          const visible = p.water.some(([x, y]) => Math.abs(x - gx) <= 3 && Math.abs(y - gy) <= 3)
+          if (!visible) m.retrieval = { plantId: -1, tick, water: [gx, gy] }
         }
         if (d.goal.kind === 'investigate' && d.intention.action === 'look') {
           const pl = p.plants.find((x) => x.id === d.goal.plantId)

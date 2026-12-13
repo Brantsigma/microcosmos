@@ -142,7 +142,7 @@ export interface Mind {
   /** Recompensas de exploração acumuladas no objetivo atual. */
   exploreGain: number
   /** Lembrança em teste: foi buscar frutos num lugar lembrado. */
-  retrieval: { plantId: number; tick: number } | null
+  retrieval: { plantId: number; tick: number; water?: [number, number] } | null
   /** Plano em execução (para medir o planejamento quando chega). */
   activePlan: { x: number; y: number; length: number; complete: boolean } | null
   /** Vocabulário (G4): som → chave de significado e força da associação. */

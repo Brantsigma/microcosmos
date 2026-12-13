@@ -3,16 +3,21 @@ import type { SimEvent } from '../core/events.ts'
 import type { UniverseKind } from '../core/state.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
 import type { SpeciesId } from '../world/plants.ts'
+import type { BeingView, MindView } from '../simulation/observer.ts'
 
 /**
  * Mensagens entre o processo de simulação e o Observatório.
  * O Observatório só lê e envia comandos; nunca toca no estado diretamente.
  */
 
+export type { BeingView, MindView }
+
 export type ToHost =
   | { type: 'open'; path: string }
   | { type: 'setSpeed'; speed: number }
   | { type: 'confirmCatchUp'; accept: boolean }
+  /** Acompanhar a mente de um habitante (null para parar). */
+  | { type: 'watch'; id: string | null }
   | { type: 'close' }
 
 export interface UniverseInfo {
@@ -45,6 +50,7 @@ export interface Status {
   light: number
   isDaylight: boolean
   weather: WeatherView
+  beings: BeingView[]
 }
 
 export type FromHost =
@@ -55,6 +61,7 @@ export type FromHost =
   | { type: 'catchUpProgress'; done: number; total: number }
   | { type: 'catchUpDone'; fromLabel: string; toLabel: string; ticks: number; chronicle: SimEvent[] }
   | { type: 'status'; status: Status }
+  | { type: 'mind'; mind: MindView | null }
   | { type: 'events'; events: SimEvent[] }
   | { type: 'closed' }
   | { type: 'error'; message: string }

@@ -44,8 +44,13 @@ button { font: inherit; color: inherit; }
 .weather { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
 .side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.inspectors { flex: 0 1 auto; max-height: 64%; overflow-y: auto; }
+.inspectors:empty { display: none; }
 .inspector { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
-.inspector h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.inspector h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.inspector h2 .close { margin-left: auto; }
+.close { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; }
+.close:hover { color: var(--text); }
 .inspector h3 { margin: 10px 0 4px; font-size: 14px; }
 .inspector dl { display: grid; grid-template-columns: 96px 1fr; gap: 2px 8px; margin: 0; }
 .inspector dt { color: var(--muted); }
@@ -74,3 +79,59 @@ button { font: inherit; color: inherit; }
 .actions button + button { background: transparent; color: var(--text); border: 1px solid var(--line); }
 .toast { position: fixed; right: 18px; bottom: 40px; background: #3a1616; border: 1px solid #6b2a2a; padding: 10px 14px; border-radius: 8px; cursor: pointer; }
 .garden-failed { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--text); }
+
+/* Habitantes no jardim */
+.being-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.being-label { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap; padding: 2px 7px 3px; border-radius: 10px; background: rgba(5, 6, 10, 0.62); border: 1px solid rgba(255, 255, 255, 0.14); font-size: 11px; line-height: 1.25; text-align: center; margin-top: -6px; }
+.being-label b { display: block; font-weight: 600; color: #f3ead8; }
+.being-label span { display: block; color: rgba(235, 240, 250, 0.7); font-size: 10px; }
+.being-label.selected { border-color: #ffe9a8; }
+.being-label.dead b { color: #a7a7a7; text-decoration: line-through; }
+.mindmap-hint { position: absolute; left: 14px; top: 14px; font-size: 11px; padding: 4px 8px; border-radius: 6px; background: rgba(5, 6, 10, 0.6); color: #ffe9a8; }
+
+.beings-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.being-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 0; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; cursor: pointer; min-width: 110px; }
+.being-chip b { font-size: 13px; }
+.being-chip span { font-size: 11px; color: var(--muted); }
+.being-chip:hover { border-color: var(--muted); }
+.being-chip.active { border-color: #ffe9a8; background: rgba(255, 233, 168, 0.06); }
+.being-chip.dead b { text-decoration: line-through; color: var(--muted); }
+
+.mind h2 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
+.head-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.head-actions button:not(.close) { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; font-size: 11px; color: var(--muted); cursor: pointer; }
+.head-actions button:not(.close):hover { color: var(--text); border-color: var(--muted); }
+.head-actions button.on { color: #ffe9a8; border-color: #ffe9a8; }
+.mind-sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 -16px 8px; padding: 0 12px; }
+.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.tab-body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
+.tab-body h3:first-child { margin-top: 4px; }
+.bar { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+.bar-label { color: var(--muted); }
+.bar-track { height: 6px; background: #1a1f2c; border-radius: 3px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 3px; transition: width 0.3s; }
+.bar-value { font-family: var(--mono); font-size: 11px; text-align: right; color: var(--muted); }
+.mood { color: var(--accent); text-transform: none; letter-spacing: 0; font-size: 13px; }
+.emotions { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.goal { font-size: 14px; }
+.reasons { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
+.footnote { font-size: 11px; color: var(--muted); margin: 8px 0 0; line-height: 1.4; }
+.danger { color: #e2786c; }
+table.beliefs { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 2px; }
+.beliefs th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.beliefs td { padding: 3px 4px; border-bottom: 1px solid #141824; font-variant-numeric: tabular-nums; }
+.beliefs tr.generalized td { color: var(--muted); }
+.truth, .truth-sample { color: #e6c98f; font-size: 10px; }
+.tag { margin-left: 4px; font-size: 10px; padding: 0 4px; border-radius: 4px; background: #233; color: var(--accent); }
+.episodes { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.episodes li { padding: 3px 0; border-bottom: 1px solid #141824; }
+.episodes time { font-family: var(--mono); color: var(--muted); margin-right: 6px; font-size: 11px; }
+.episodes .neg { color: #e2a093; }
+.episodes .pos { color: #a8dcc0; }
+.capacity { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 6px; }
+.spark { color: var(--accent); opacity: 0.8; }
+.traits { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.chronicle { min-height: 160px; }
+.mind dl { grid-template-columns: 130px 1fr; }

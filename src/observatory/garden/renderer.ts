@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import type { PlantView, Status } from '../../sim-host/protocol.ts'
+import type { BeingView, PlantView, Status } from '../../sim-host/protocol.ts'
+import { BeingsLayer, heightAt } from './beings.ts'
+import { isSeen } from '../../cognition/seen.ts'
 import { Rng } from '../../core/rng.ts'
 import { SPECIES, type SpeciesId } from '../../world/plants.ts'
 import { Biome, getTerrain, idx, SIZE, WATER_LEVEL, type Terrain } from '../../world/terrain.ts'
@@ -53,10 +55,24 @@ export class GardenRenderer {
   private readonly resizeObserver: ResizeObserver
   private readonly host: HTMLElement
   private readonly onPick: (cell: PickedCell | undefined) => void
+  private readonly onSelectBeing: (id: string | null) => void
+  private readonly beings: BeingsLayer
+  private following: string | null = null
+  private focusedOnce = false
+  private lastFrame = performance.now()
+  private baseColors?: Float32Array
+  private mindMapKey = ''
 
-  constructor(host: HTMLElement, seed: string, plants: PlantView[], onPick: (cell: PickedCell | undefined) => void) {
+  constructor(
+    host: HTMLElement,
+    seed: string,
+    plants: PlantView[],
+    onPick: (cell: PickedCell | undefined) => void,
+    onSelectBeing: (id: string | null) => void
+  ) {
     this.host = host
     this.onPick = onPick
+    this.onSelectBeing = onSelectBeing
     this.terrain = getTerrain(seed)
     this.plants = plants.map((p) => ({ ...p }))
 
@@ -80,6 +96,7 @@ export class GardenRenderer {
     sc.near = 1
     sc.far = 400
     this.sun.shadow.bias = -0.0008
+    this.sun.shadow.normalBias = 0.06
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
@@ -90,6 +107,8 @@ export class GardenRenderer {
     this.buildDecoration()
     this.rain = this.buildRain()
     this.scene.add(this.rain)
+    this.beings = new BeingsLayer(host, this.terrain, (id) => this.onSelectBeing(id))
+    this.scene.add(this.beings.group)
 
     this.selection = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.75, 24).rotateX(-Math.PI / 2),
@@ -150,6 +169,7 @@ export class GardenRenderer {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
     geo.computeVertexNormals()
+    this.baseColors = col.slice()
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }))
     mesh.receiveShadow = true
     return mesh
@@ -342,6 +362,51 @@ export class GardenRenderer {
     this.status = status
   }
 
+  setBeings(views: BeingView[]): void {
+    this.beings.set(views)
+    if (!this.focusedOnce && views.length) {
+      this.focusedOnce = true
+      this.target.set(views[0]!.x, 0, views[0]!.y)
+    }
+  }
+
+  /** Seleciona um habitante e passa a acompanhá-lo com a câmera. */
+  follow(id: string | null): void {
+    this.following = id
+    this.beings.select(id)
+    if (id && this.camera.zoom < 4) {
+      this.camera.zoom = 4
+      this.camera.updateProjectionMatrix()
+    }
+  }
+
+  /** Mostra só o que um habitante já viu (o resto fica escuro). null desliga. */
+  setMindMap(seen: readonly number[] | null): void {
+    const key = seen ? seen.join(',') : ''
+    if (key === this.mindMapKey || !this.baseColors) return
+    this.mindMapKey = key
+    const attr = this.terrainMesh.geometry.getAttribute('color') as THREE.BufferAttribute
+    const col = attr.array as Float32Array
+    const base = this.baseColors
+    let p = 0
+    for (let y = 0; y < SIZE - 1; y++) {
+      for (let x = 0; x < SIZE - 1; x++) {
+        const known = !seen || isSeen(seen, idx(x, y))
+        for (let k = 0; k < 18; k++) {
+          const i = p + k
+          if (known) col[i] = base[i]!
+          else {
+            // Desconhecido: escuro e frio, como névoa.
+            const lum = (base[p + (k - (k % 3))]! + base[p + (k - (k % 3)) + 1]! + base[p + (k - (k % 3)) + 2]!) / 3
+            col[i] = lum * 0.22 + (k % 3 === 2 ? 0.07 : 0.03)
+          }
+        }
+        p += 18
+      }
+    }
+    attr.needsUpdate = true
+  }
+
   setFruits(fruits: number[]): void {
     fruits.forEach((f, i) => {
       const p = this.plants[i]
@@ -451,6 +516,7 @@ export class GardenRenderer {
       const forward = new THREE.Vector3(-Math.sin(this.rotation), 0, -Math.cos(this.rotation))
       this.target.addScaledVector(right, -dx * unitsPerPx)
       this.target.addScaledVector(forward, (dy * unitsPerPx) / Math.sin(ELEVATION))
+      if (moved > 4) this.following = null
       this.target.x = THREE.MathUtils.clamp(this.target.x, 0, SIZE)
       this.target.z = THREE.MathUtils.clamp(this.target.z, 0, SIZE)
     })
@@ -469,6 +535,11 @@ export class GardenRenderer {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
     const ray = new THREE.Raycaster()
     ray.setFromCamera(ndc, this.camera)
+    const being = this.beings.pick(ray)
+    if (being) {
+      this.onSelectBeing(being)
+      return
+    }
     const hit = ray.intersectObject(this.terrainMesh)[0]
     if (!hit) {
       this.selection.visible = false
@@ -486,9 +557,23 @@ export class GardenRenderer {
   private loop = (): void => {
     if (this.disposed) return
     this.frame = requestAnimationFrame(this.loop)
+    const now = performance.now()
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000)
+    this.lastFrame = now
     this.applyLighting()
-    this.animateRain(1 / 60)
+    this.animateRain(dt)
+    if (this.following) {
+      const p = this.beings.positionOf(this.following)
+      if (p) {
+        const k = Math.min(1, dt * 3)
+        this.target.x += (p.x - this.target.x) * k
+        this.target.z += (p.y - this.target.z) * k
+        // Mira na altura do habitante (no alto do morro ele ficaria fora do centro).
+        this.target.y += (heightAt(this.terrain, p.x, p.y) * HEIGHT_SCALE - this.target.y) * k
+      }
+    }
     this.updateCamera()
+    this.beings.animate(dt, this.camera, this.host.clientWidth, this.host.clientHeight)
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -496,6 +581,7 @@ export class GardenRenderer {
     this.disposed = true
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
+    this.beings.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }

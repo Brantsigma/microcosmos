@@ -5,6 +5,7 @@
 import { formatSimTime, timeOf } from '../core/clock.ts'
 
 import { openUniverse, runCatchUp, type OpenedUniverse } from '../simulation/session.ts'
+import { beingViews, mindView } from '../simulation/observer.ts'
 import type { FromHost, ToHost } from './protocol.ts'
 
 const port = process.parentPort
@@ -18,6 +19,8 @@ let lastReal = Date.now()
 let lastStatus = 0
 let lastFruits = 0
 let lastFruitsKey = ''
+let watching: string | null = null
+let lastMind = 0
 
 function status(): void {
   if (!universe) return
@@ -37,7 +40,8 @@ function status(): void {
         rainIntensity: sim.view.world.weather.rainIntensity,
         cloudiness: sim.view.world.weather.cloudiness,
         temperature: sim.view.world.weather.temperature
-      }
+      },
+      beings: beingViews(sim.view)
     }
   })
 }
@@ -51,6 +55,11 @@ function fruits(force = false): void {
   send({ type: 'fruits', fruits: list })
 }
 
+function mind(): void {
+  if (!universe || !watching) return
+  send({ type: 'mind', mind: mindView(universe.runner.sim.view, watching) })
+}
+
 function startLoop(): void {
   lastReal = Date.now()
   loop = setInterval(() => {
@@ -61,6 +70,10 @@ function startLoop(): void {
     if (now - lastStatus >= 100) {
       status()
       lastStatus = now
+    }
+    if (now - lastMind >= 400) {
+      mind()
+      lastMind = now
     }
     if (now - lastFruits >= 1000) {
       fruits()
@@ -112,6 +125,10 @@ async function handle(msg: ToHost): Promise<void> {
       status()
       return
     }
+    case 'watch':
+      watching = msg.id
+      if (watching) mind()
+      return
     case 'setSpeed':
       universe?.runner.setSpeed(msg.speed)
       status()

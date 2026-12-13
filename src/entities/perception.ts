@@ -14,6 +14,16 @@ export function visionRadius(e: DeepReadonly<Entity>, light: number, t: Terrain)
   return Math.round(Math.min(r, 20))
 }
 
+/**
+ * Distância (células) em que se distingue uma planta e seus frutos: ver o
+ * relevo a 150 m não é o mesmo que reconhecer uma baga. Depende do tamanho,
+ * da luz e do traço de observação.
+ */
+const DETAIL_BY_SIZE = { small: 4, medium: 5, large: 8 } as const
+export function detailRadius(size: keyof typeof DETAIL_BY_SIZE, light: number, observation: number): number {
+  return DETAIL_BY_SIZE[size] * (0.45 + 0.55 * Math.min(1, light / 0.6)) * (0.8 + 0.5 * observation)
+}
+
 /** Temperatura sentida: clima local, altitude, umidade, abrigo das árvores e esforço. */
 export function feltTemperature(e: DeepReadonly<Entity>, state: DeepReadonly<UniverseState>, t: Terrain): number {
   const w = state.world.weather
@@ -44,7 +54,11 @@ export function perceive(e: DeepReadonly<Entity>, state: DeepReadonly<UniverseSt
         continue
       }
       const p = plantAtCell(state.world.plants as never, cell)
-      if (p) plants.push({ id: p.id, x, y, species: p.species, features: SPECIES[p.species].features, fruits: p.fruits, distance: Math.sqrt(d2) })
+      if (!p) continue
+      const f = SPECIES[p.species].features
+      const d = Math.sqrt(d2)
+      if (d > detailRadius(f.size, light, e.traits.observation)) continue
+      plants.push({ id: p.id, x, y, species: p.species, features: f, fruits: p.fruits, distance: d })
     }
   }
   water.sort((a, b) => a[2] - b[2])
