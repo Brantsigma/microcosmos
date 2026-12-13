@@ -46,6 +46,8 @@ export interface Episode {
   note: string
   /** Quantas ocorrências parecidas foram consolidadas nesta. */
   count: number
+  /** Passou para a memória de longo prazo (decai muito mais devagar). */
+  consolidated?: boolean
 }
 
 export interface Emotions {

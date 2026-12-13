@@ -14,10 +14,14 @@ let win: BrowserWindow | undefined
 let host: UtilityProcess | undefined
 let quitting = false
 
+/**
+ * O Experiment 001 vive num arquivo próprio. O universo de teste da fundação
+ * (genesis.mcosmos, sem habitantes) fica guardado e não é mais aberto.
+ */
 function universePath(): string {
   const dir = join(app.getPath('userData'), 'universes')
   mkdirSync(dir, { recursive: true })
-  return join(dir, 'genesis.mcosmos')
+  return join(dir, 'experiment-001.mcosmos')
 }
 
 function startHost(): UtilityProcess {

@@ -255,7 +255,7 @@ function Social({ m, tick }: { m: MindView; tick: number }) {
                   <Bar label="confiança" value={r.trust} />
                   <Bar label="afeto" value={(r.affection + 1) / 2} hint={`${r.affection.toFixed(2)} (−1 a 1)`} />
                   <div className="muted small">
-                    {r.encounters} encontros · {r.understood} de {r.exchanges} gestos entendidos
+                    {r.encounters} {r.encounters === 1 ? "encontro" : "encontros"} · {r.understood} de {r.exchanges} gestos entendidos
                   </div>
                 </>
               )}

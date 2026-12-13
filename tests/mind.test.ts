@@ -93,3 +93,18 @@ describe('Adam no jardim (universo de laboratório)', () => {
     expect(first).not.toEqual(last)
   })
 })
+
+describe('memória episódica de longo prazo', () => {
+  it('lembranças intensas são consolidadas no sono e sobrevivem a meses; as banais somem', async () => {
+    const { remember, consolidate, decayEpisodes } = await import('../src/memory/episodic.ts')
+    const m = newMind('X', ADAM.traits)
+    remember(m, { tick: 0, kind: 'attacked', x: 10, y: 10, valence: -1, arousal: 1, note: 'ferido', novelty: 1 }, 100)
+    remember(m, { tick: 0, kind: 'walk', x: 50, y: 50, valence: 0, arousal: 0.1, note: 'andou', novelty: 0 }, 100)
+    consolidate(m, 1000)
+    for (let h = 0; h < 24 * 90; h++) {
+      decayEpisodes(m)
+      if (h % 24 === 0) consolidate(m, 1000 + h * 60)
+    }
+    expect(m.episodes.map((e) => e.note)).toEqual(['ferido'])
+  })
+})

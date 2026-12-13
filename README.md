@@ -28,8 +28,12 @@ MICROCOSMOS is not designed simply as a conventional game. It is an ongoing expe
 Projeto privado e experimental. Documentos de base em [`docs/`](docs/):
 [VISION](docs/VISION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [GENESIS](docs/GENESIS.md) · [REVIEW](docs/REVIEW.md).
 
-**Etapa atual: G0 — Fundação.** Um universo vazio cujo relógio avança, que é salvo
-em disco e continua vivendo com o programa fechado (progressão offline).
+**Etapa atual: Experiment 001 completo (motor 0.4.0-g4).** Adam e Eve vivem num
+jardim 2.5D com rio, lago, montanha, plantas de propriedades ocultas, clima e dois
+animais. Mente local (sem LLM): percepção, crenças, aversão aprendida, emoções,
+memória, decisão, capacidades que melhoram com a prática, relações e uma
+protolinguagem que surge do jogo de nomeação. Como observar:
+[docs/EXPERIMENT-001.md](docs/EXPERIMENT-001.md).
 
 ### Requisitos
 
@@ -45,23 +49,32 @@ npm test             # testes do motor
 npm run typecheck    # checagem de tipos
 npm run build        # build de produção em out/
 npm run headless -- universo.mcosmos 30 --lab minha-semente   # roda 30 dias sem janela
+npm run calibrate -- 8 14     # 8 universos de laboratório por 14 dias, com resumo
 ```
 
 ### Onde fica o universo
 
-O universo canônico é salvo em `universes/genesis.mcosmos`, dentro da pasta de
+O Experiment 001 é salvo em `universes/experiment-001.mcosmos`, dentro da pasta de
 dados do aplicativo (no Windows, `%APPDATA%/microcosmos`). Apagar esse arquivo
 encerra aquele universo para sempre; o próximo Genesis cria outro, com semente nova.
+O universo de teste da fundação (`genesis.mcosmos`, sem habitantes) fica guardado
+e não é mais aberto.
 
 ### Estrutura
 
 ```
 app/            Electron: processo principal e preload
 src/core/       relógio de passo fixo, aleatoriedade por domínio, eventos, estado, laço da simulação
-src/world/      WORLD ENGINE (G0: ciclo de dia e noite)
+src/world/      WORLD ENGINE: terreno, plantas, clima, luz, fauna
+src/entities/   ENTITY ENGINE: corpo, percepção, execução de ações
+src/cognition/  COGNITIVE ENGINE: crenças, decisão, planejamento, capacidades, parte social da mente
+src/emotions/   avaliação emocional
+src/memory/     memória episódica e consolidação
+src/social/     SOCIAL ENGINE: relações, jogo de nomeação, marcos do encontro
 src/persistence SQLite: diário, snapshots, metadados do universo
-src/simulation/ Genesis, runner (tempo real → ticks), progressão offline
+src/simulation/ Genesis, população, runner, progressão offline, visões do observador
 src/sim-host/   processo de simulação (utility process, sem janela)
-src/observatory Observatório (React)
+src/observatory Observatório (React + Three.js)
+scripts/        headless e calibração
 tests/          testes do motor
 ```

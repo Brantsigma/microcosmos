@@ -20,9 +20,12 @@ function forgetWeakest(mind: Mind, capacity: number): void {
   mind.episodes.sort((a, b) => a.tick - b.tick)
 }
 
-/** Decaimento lento: a cada hora, saliência cai; o que é emocional cai menos. */
+/**
+ * Decaimento lento: a cada hora, saliência cai; o que é emocional cai menos, e
+ * o que já foi consolidado no sono cai muito menos (memória de longo prazo).
+ */
 export function decayEpisodes(mind: Mind): void {
-  for (const e of mind.episodes) e.salience *= 1 - 0.01 * (1 - Math.abs(e.valence) * 0.7)
+  for (const e of mind.episodes) e.salience *= 1 - 0.01 * (1 - Math.abs(e.valence) * 0.7) * (e.consolidated ? 0.04 : 1)
 }
 
 /**
@@ -45,6 +48,8 @@ export function consolidate(mind: Mind, now: number): number {
       continue
     }
     if (!recent) byKey.set(key, e)
+    // O que foi intenso o bastante passa para a memória de longo prazo no sono.
+    if (!e.consolidated && e.salience > 0.5) e.consolidated = true
     kept.push(e)
   }
   mind.episodes = kept.filter((e) => e.salience > 0.04 || e.count > 2)
