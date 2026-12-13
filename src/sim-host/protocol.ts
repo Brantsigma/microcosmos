@@ -19,12 +19,16 @@ export type ToHost =
   /** Acompanhar a mente de um habitante (null para parar). */
   | { type: 'watch'; id: string | null }
   | { type: 'close' }
+  /** Guarda o universo atual num arquivo à parte e começa um novo (tratado pelo processo principal). */
+  | { type: 'newUniverse' }
 
 export interface UniverseInfo {
   name: string
   seed: string
   kind: UniverseKind
   engineVersion: string
+  /** Versão do gerador de terreno com que o universo nasceu (1 = Experiment 001 original). */
+  terrainVersion: number
 }
 
 export interface PlantView {

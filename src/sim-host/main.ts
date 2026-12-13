@@ -104,7 +104,7 @@ async function handle(msg: ToHost): Promise<void> {
       send({
         type: 'opened',
         born: universe.born,
-        info: { name: meta.name, seed: meta.seed, kind: meta.kind, engineVersion: meta.engineVersion },
+        info: { name: meta.name, seed: meta.seed, kind: meta.kind, engineVersion: meta.engineVersion, terrainVersion: meta.terrainVersion ?? 1 },
         catchUp: universe.catchUp,
         chronicle: universe.store.recentEvents(200, 0).reverse(),
         plants: universe.runner.sim.view.world.plants.map((p) => ({ id: p.id, species: p.species, x: p.x, y: p.y, fruits: p.fruits }))
@@ -134,6 +134,8 @@ async function handle(msg: ToHost): Promise<void> {
       universe?.runner.setSpeed(msg.speed)
       status()
       return
+    case 'newUniverse':
+      return // tratado pelo processo principal
     case 'close':
       if (loop) clearInterval(loop)
       if (universe) {

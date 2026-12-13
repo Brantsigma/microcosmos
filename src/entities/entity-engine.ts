@@ -1,7 +1,7 @@
 import type { Engine } from '../core/simulation.ts'
 import type { NewEvent } from '../core/events.ts'
 import { plantById, SPECIES } from '../world/plants.ts'
-import { getTerrain, idx, isWater, moveCost } from '../world/terrain.ts'
+import { terrainOf, idx, isWater, moveCost } from '../world/terrain.ts'
 import { bodyTick, newBody } from './body.ts'
 import { creatureLook, feltTemperature, perceive } from './perception.ts'
 import { ANIMALS } from '../world/fauna.ts'
@@ -45,7 +45,7 @@ export const entityBodyEngine: Engine<'entities'> = {
   owner: 'ENTITY',
   owns: ['entities'],
   update({ tick, read, own, emit }) {
-    const t = getTerrain(read.meta.seed)
+    const t = terrainOf(read.meta)
     // Ataques de animais registrados pelo mundo no tick anterior.
     const wounded = new Set<string>()
     for (const a of read.world.attacks) {
@@ -113,7 +113,7 @@ export const entityActionEngine: Engine<'entities'> = {
   owner: 'ENTITY',
   owns: ['entities'],
   update({ tick, read, own }) {
-    const t = getTerrain(read.meta.seed)
+    const t = terrainOf(read.meta)
     const ents = own.entities
     ents.harvests = ents.harvests.filter((h) => h.seq > read.world.harvestCursor)
     for (const e of Object.values(ents.byId)) {

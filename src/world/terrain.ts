@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng.ts'
 import { clamp, smoothstep, ValueNoise } from './noise.ts'
+import { generateTerrainV2 } from './terrain-v2.ts'
 
 /**
  * O Jardim de Genesis (GENESIS §4).
@@ -11,7 +12,8 @@ import { clamp, smoothstep, ValueNoise } from './noise.ts'
  * Coordenadas: x = coluna, y = linha, índice = y * SIZE + x.
  */
 
-export const TERRAIN_VERSION = 1
+/** Versão do gerador usada por universos novos. Universos antigos guardam a sua (meta.terrainVersion). */
+export const TERRAIN_VERSION = 2
 export const SIZE = 128
 export const CELL_METERS = 8
 /** Altura normalizada da superfície da água. */
@@ -25,7 +27,9 @@ export const Biome = {
   Shore: 2,
   Grass: 3,
   Forest: 4,
-  Rock: 5
+  Rock: 5,
+  /** Alagado: terra encharcada perto da água (terreno v2). */
+  Marsh: 6
 } as const
 export type Biome = (typeof Biome)[keyof typeof Biome]
 
@@ -35,7 +39,8 @@ export const BIOME_LABEL: Record<Biome, string> = {
   2: 'margem',
   3: 'campo',
   4: 'floresta',
-  5: 'rocha'
+  5: 'rocha',
+  6: 'alagado'
 }
 
 export interface Cell {
@@ -43,8 +48,19 @@ export interface Cell {
   y: number
 }
 
+/** Lugar marcante da paisagem (só o Observatório e o mapa de trilhas usam). */
+export interface Landmark {
+  kind: 'waterfall' | 'lookout' | 'ancient-tree' | 'pond' | 'lake' | 'clearing' | 'boulders'
+  x: number
+  y: number
+  r: number
+  hidden?: boolean
+}
+
 export interface Terrain {
   seed: string
+  /** Versão do gerador (1 = vale simples do G1; 2 = vale composto). */
+  version: number
   size: number
   /** Altura normalizada (~0 a 1). */
   height: Float32Array
@@ -57,6 +73,17 @@ export interface Terrain {
   /** Pontos de surgimento sugeridos, em lados opostos do rio. */
   spawns: [Cell, Cell]
   mountainEdge: 0 | 1 | 2 | 3
+  /** Nível da superfície da água em cada célula de água (rios descem; lagoas têm o seu). */
+  waterLevel: Float32Array
+  /** Direção da correnteza (x, y) por célula de água. */
+  flow: Float32Array
+  /** Densidade de copa (0–1): floresta fechada, bosque aberto, campo. */
+  canopy: Float32Array
+  /** 1 = trilha de bicho (andar é mais fácil). */
+  trail: Uint8Array
+  /** Trilhas como linhas de células (para desenhar). */
+  trails: Cell[][]
+  landmarks: Landmark[]
 }
 
 export const idx = (x: number, y: number): number => y * SIZE + x
@@ -69,7 +96,9 @@ export function isWater(b: number): boolean {
 /** Custo de atravessar uma célula (Infinity = intransponível). */
 export function moveCost(t: Terrain, x: number, y: number): number {
   if (!inBounds(x, y)) return Infinity
-  const b = t.biome[idx(x, y)]!
+  const i = idx(x, y)
+  const b = t.biome[i]!
+  const trail = t.trail[i] ? 0.8 : 1
   switch (b) {
     case Biome.DeepWater:
       return Infinity
@@ -77,10 +106,12 @@ export function moveCost(t: Terrain, x: number, y: number): number {
       return 4
     case Biome.Rock:
       return 2.5
+    case Biome.Marsh:
+      return 2
     case Biome.Forest:
-      return 1.5
+      return 1.5 * trail
     default:
-      return 1
+      return 1 * trail
   }
 }
 
@@ -91,19 +122,28 @@ export function altitudeTempOffset(t: Terrain, x: number, y: number): number {
 
 const cache = new Map<string, Terrain>()
 
-export function getTerrain(seed: string): Terrain {
-  let t = cache.get(seed)
+/** Terreno de um universo. Sem versão: o gerador atual (universos novos). */
+export function getTerrain(seed: string, version: number = TERRAIN_VERSION): Terrain {
+  const key = `${seed}:v${version}`
+  let t = cache.get(key)
   if (!t) {
-    t = generateTerrain(seed)
+    t = generateTerrain(seed, version)
     if (cache.size > 4) cache.delete(cache.keys().next().value!)
-    cache.set(seed, t)
+    cache.set(key, t)
   }
   return t
 }
 
-export function generateTerrain(seed: string): Terrain {
+/** Terreno a partir dos metadados do universo (universos antigos não guardavam a versão: v1). */
+export const terrainOf = (meta: { readonly seed: string; readonly terrainVersion?: number }): Terrain => getTerrain(meta.seed, meta.terrainVersion ?? 1)
+
+export function generateTerrain(seed: string, version: number = TERRAIN_VERSION): Terrain {
+  return version >= 2 ? generateTerrainV2(seed) : generateTerrainV1(seed)
+}
+
+function generateTerrainV1(seed: string): Terrain {
   const N = SIZE
-  const rng = Rng.fromSeed(seed, `world:terrain:v${TERRAIN_VERSION}`)
+  const rng = Rng.fromSeed(seed, 'world:terrain:v1')
   const noise = new ValueNoise(`${seed}:terrain`)
   const detail = new ValueNoise(`${seed}:detail`)
   const mountainEdge = rng.int(0, 4) as 0 | 1 | 2 | 3
@@ -222,7 +262,31 @@ export function generateTerrain(seed: string): Terrain {
   }
 
   const spawns = chooseSpawns(rng, { height, biome, waterDistance, riverSide }, toUV)
-  return { seed, size: N, height, biome, waterDistance, moisture, riverSide, spawns, mountainEdge }
+  // Campos do v2 que o v1 não tinha: água num só nível, sem correnteza, copa pela floresta.
+  const waterLevel = new Float32Array(N * N)
+  const canopy = new Float32Array(N * N)
+  for (let i = 0; i < N * N; i++) {
+    if (water[i]) waterLevel[i] = WATER_LEVEL
+    canopy[i] = biome[i] === Biome.Forest ? 0.85 : biome[i] === Biome.Grass ? 0.08 : 0
+  }
+  return {
+    seed,
+    version: 1,
+    size: N,
+    height,
+    biome,
+    waterDistance,
+    moisture,
+    riverSide,
+    spawns,
+    mountainEdge,
+    waterLevel,
+    flow: new Float32Array(N * N * 2),
+    canopy,
+    trail: new Uint8Array(N * N),
+    trails: [],
+    landmarks: []
+  }
 }
 
 function chooseSpawns(

@@ -5,7 +5,7 @@ import { appraise, neutralEmotions } from '../emotions/appraisal.ts'
 import type { Entity, Traits } from '../entities/types.ts'
 import { consolidate, decayEpisodes, remember } from '../memory/episodic.ts'
 import { SPECIES } from '../world/plants.ts'
-import { Biome, getTerrain } from '../world/terrain.ts'
+import { Biome, terrainOf } from '../world/terrain.ts'
 import { blameSickness, forgetOldIntake, learnFromEating, learnWater, lookKey, predict } from './beliefs.ts'
 import { initialCapacities, memoryCapacity, practice } from './capacities.ts'
 import { blockOf, decide } from './decide.ts'
@@ -78,7 +78,7 @@ export const cognitiveEngine: Engine<'minds'> = {
   owner: 'COGNITIVE',
   owns: ['minds'],
   update({ tick, time, read, own, emit, rng }) {
-    const t = getTerrain(read.meta.seed)
+    const t = terrainOf(read.meta)
     const names: Record<string, string> = {}
     for (const x of Object.values(read.entities.byId)) names[x.id] = x.name
     for (const e of Object.values(read.entities.byId)) {

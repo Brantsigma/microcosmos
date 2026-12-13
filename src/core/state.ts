@@ -23,6 +23,8 @@ export interface UniverseMeta {
   kind: UniverseKind
   /** Hora real (ms) da criação. */
   createdAtReal: number
+  /** Versão do gerador de terreno com que o universo nasceu (ausente = 1). */
+  terrainVersion?: number
 }
 
 /** Dono: WORLD ENGINE */

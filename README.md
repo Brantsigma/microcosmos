@@ -26,11 +26,11 @@ MICROCOSMOS is not designed simply as a conventional game. It is an ongoing expe
 ## Desenvolvimento
 
 Projeto privado e experimental. Documentos de base em [`docs/`](docs/):
-[VISION](docs/VISION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [GENESIS](docs/GENESIS.md) · [REVIEW](docs/REVIEW.md).
+[VISION](docs/VISION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [GENESIS](docs/GENESIS.md) · [VISUAL](docs/VISUAL.md) · [REVIEW](docs/REVIEW.md).
 
-**Etapa atual: Experiment 001 completo (motor 0.4.0-g4).** Adam e Eve vivem num
-jardim 2.5D com rio, lago, montanha, plantas de propriedades ocultas, clima e dois
-animais. Mente local (sem LLM): percepção, crenças, aversão aprendida, emoções,
+**Etapa atual: Experiment 001 completo (motor 0.6.0-diorama).** Adam e Eve vivem
+num jardim em diorama 2.5D (vale com rio, cachoeira, lago, alagado, matas,
+clareiras e trilhas), com plantas de propriedades ocultas, clima e dois animais. Mente local (sem LLM): percepção, crenças, aversão aprendida, emoções,
 memória, decisão, capacidades que melhoram com a prática, relações e uma
 protolinguagem que surge do jogo de nomeação. Como observar:
 [docs/EXPERIMENT-001.md](docs/EXPERIMENT-001.md).

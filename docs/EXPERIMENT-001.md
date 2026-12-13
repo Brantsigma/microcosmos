@@ -1,6 +1,8 @@
 # Experiment 001 — guia do observador
 
-Estado: motor `0.4.0-g4`, 13/12/2026. Etapas G0 a G4 do [GENESIS](GENESIS.md) implementadas.
+Estado: motor `0.6.0-diorama`, 13/12/2026. Etapas G0 a G4 do [GENESIS](GENESIS.md)
+implementadas, mais o bloco "vida diária" e o jardim novo em diorama
+([VISUAL](VISUAL.md)).
 
 ## Como começar
 
@@ -18,14 +20,24 @@ Fechar a janela não para o universo: ao reabrir, o tempo ausente é calculado
 (1 dia real = 60 dias simulados) e o painel "Enquanto você esteve fora…" mostra os
 marcos do período.
 
+O universo que já existe continua com o jardim em que nasceu. Para começar outro
+com o jardim novo (vales, rio com meandros, cachoeira, lago, alagado, trilhas):
+**novo universo…** no rodapé. O atual é guardado num arquivo com a data no nome,
+nunca apagado.
+
 ## O que você vê
 
-- **Jardim 2.5D.** Câmera isométrica. Arraste para mover, roda do mouse para zoom,
-  Q/E para girar. Clique numa célula para ver o terreno e as propriedades ocultas
-  das plantas (só você vê).
+- **Jardim em diorama.** Uma ilha de terra recortada sobre um mar de névoa, com
+  luz que segue a hora do dia, vento, água viva, partículas e som ambiente
+  (detalhes em [VISUAL](VISUAL.md)). Arraste para mover, botão direito para girar,
+  roda do mouse para zoom, WASD/setas para andar, Q/E para girar, duplo clique para
+  centralizar. Clique num lugar para ver o terreno e as propriedades ocultas das
+  plantas (só você vê). Qualidade gráfica e som no canto superior direito.
 - **Adam e Eve.** Humanoides low-poly com postura ligada à ação: andar, comer,
-  beber, sentar, dormir, apontar. Quando emitem um som, aparece um balão com o som
-  e, embaixo, a legenda do observador com interrogação (é interpretação, não tradução).
+  beber, sentar abraçando os joelhos, deitar de costas acordado no escuro, dormir,
+  apontar, chamar. Parados, respiram, trocam o peso de perna e olham ao redor.
+  Quando emitem um som, aparece um balão com o som e, embaixo, a legenda do
+  observador com interrogação (é interpretação, não tradução).
 - **Animais.** O pequeno herbívoro (cinza) foge de quem se aproxima. O animal grande
   (marrom) vive na floresta, rosna para quem chega perto demais e ataca quem não se
   afasta.
@@ -67,6 +79,23 @@ Os rótulos "Adam", "Eve", "baga vermelha", "animal grande" e as emoções nomea
 são do observador. A distinção entre comportamento simulado e experiência
 consciente aparece no próprio inspetor.
 
+## Vida diária (motor 0.5)
+
+Depois de 33 dias do primeiro universo, eles passavam ~90% do dia parados, só se
+procuravam quando o outro estava à vista e o sono "piscava" a cada minuto de
+madrugada. Mudou:
+
+- **Sono contínuo**: dormem com o escuro e acordam com a luz, descansados. Frio
+  demais acorda; dormir encostado no outro esquenta (+3 °C).
+- **Inquietação**: ficar parado acordado de dia gera vontade de se mexer (mais em
+  quem é curioso). Andam para rever lugares com frutos, subir para ver longe ou
+  voltar a lugares bons.
+- **Procura e chamado**: quem sente falta do outro vai aonde o viu por último, ao
+  lugar onde ele dorme ou de onde veio o chamado, e chama. Se já há um som para o
+  nome do outro, chama pelo nome; quem ouve o próprio nome reconhece.
+- **Resumo do dia** na crônica, à meia-noite: tempo juntos, trocas de sinais,
+  chamados, distância andada e refeições de cada um.
+
 ## Calibração (universos de laboratório)
 
 `npm run calibrate -- 8 14` (8 universos, 14 dias cada):
@@ -90,6 +119,11 @@ da toca do animal). Ela levou a três mecanismos novos: área do ataque marcada 
 perigosa, fuga para longe da última posição vista do animal e medo impedindo o sono.
 Morte continua possível.
 
+Depois da vida diária, no jardim novo (v2), `npm run calibrate -- 8 14`: 16 de 16
+vivos, encontro nos 8 universos (dia 1 ou 2), média de 8,8 palavras
+compartilhadas, nenhum ataque, 7 refeições por dia. Em 33 dias, eles andam metade
+do dia claro e passam cerca de 9 horas por dia juntos (4 universos, todos vivos).
+
 ## O que ficou diferente do GENESIS
 
 - Ações primitivas implementadas: mover, olhar, comer, beber, dormir, descansar,
@@ -100,6 +134,8 @@ Morte continua possível.
 - Ainda não há cavernas, peixes nem febre como estado visível.
 - Bifurcação pelo Observatório ainda não existe (os snapshots diários existem).
 - O corpo 3D detalhado (rosto, expressões) continua sendo a etapa seguinte.
+- O jardim do G1 foi refeito (terreno v2 e diorama, motor 0.6). Universos antigos
+  continuam com o terreno v1.
 
 ## Comandos úteis
 

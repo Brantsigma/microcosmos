@@ -2,18 +2,19 @@ import type { Engine } from '../core/simulation.ts'
 import type { WorldSection } from '../core/state.ts'
 import { lightAt } from './daylight.ts'
 import { growPlantsOneHour, plantById, seedPlants } from './plants.ts'
-import { getTerrain } from './terrain.ts'
+import { getTerrain, TERRAIN_VERSION } from './terrain.ts'
 import { seedAnimals } from './fauna.ts'
 import { initialWeather, newDay, temperatureAt, weatherHour } from './weather.ts'
 
 /** Estado inicial do mundo para uma semente. */
-export function initialWorld(seed: string): WorldSection {
+export function initialWorld(seed: string, terrainVersion: number = TERRAIN_VERSION): WorldSection {
+  const t = getTerrain(seed, terrainVersion)
   return {
     environment: { light: 0, isDaylight: false },
     weather: initialWeather(),
-    plants: seedPlants(seed, getTerrain(seed)),
+    plants: seedPlants(seed, t),
     harvestCursor: 0,
-    animals: seedAnimals(seed, getTerrain(seed)),
+    animals: seedAnimals(seed, t),
     attacks: [],
     nextAttackSeq: 1
   }

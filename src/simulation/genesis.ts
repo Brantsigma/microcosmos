@@ -5,6 +5,7 @@ import type { UniverseKind, UniverseState } from '../core/state.ts'
 import { ENGINE_VERSION } from '../core/version.ts'
 import { defaultEngines } from './engines.ts'
 import { initialWorld } from '../world/world-engine.ts'
+import { TERRAIN_VERSION } from '../world/terrain.ts'
 import { introduceEntities } from './population.ts'
 import { emptySocial } from '../social/types.ts'
 
@@ -14,6 +15,8 @@ export interface GenesisOptions {
   seed?: string
   kind?: UniverseKind
   nowReal?: number
+  /** Gerador de terreno (padrão: o atual). Versões antigas só para comparação e testes. */
+  terrainVersion?: number
 }
 
 export function initialState(opts: GenesisOptions = {}): UniverseState {
@@ -22,6 +25,7 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
     throw new Error('Universo canônico não aceita semente fixa: use kind "laboratory" (VISION §5).')
   }
   const seed = opts.seed ?? freshSeed()
+  const terrainVersion = opts.terrainVersion ?? TERRAIN_VERSION
   return {
     meta: {
       id: freshId('universe'),
@@ -29,12 +33,13 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
       seed,
       engineVersion: ENGINE_VERSION,
       kind,
-      createdAtReal: opts.nowReal ?? Date.now()
+      createdAtReal: opts.nowReal ?? Date.now(),
+      terrainVersion
     },
     tick: 0,
     seqCursor: 1,
     rng: {},
-    world: initialWorld(seed),
+    world: initialWorld(seed, terrainVersion),
     entities: { byId: {}, harvests: [], nextHarvestSeq: 1, attackCursor: 0 },
     minds: { byId: {} },
     social: emptySocial()
@@ -78,7 +83,8 @@ export function genesis(opts: GenesisOptions = {}): { sim: Simulation; events: S
  */
 export function upgradeState(state: UniverseState): UniverseState {
   const s = structuredClone(state)
-  const fresh = initialWorld(s.meta.seed)
+  s.meta.terrainVersion ??= 1
+  const fresh = initialWorld(s.meta.seed, s.meta.terrainVersion)
   s.world.weather ??= fresh.weather
   s.world.plants ??= fresh.plants
   s.world.harvestCursor ??= 0

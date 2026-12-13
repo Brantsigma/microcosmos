@@ -3,7 +3,7 @@ import type { DeepReadonly } from '../core/state.ts'
 import { Rng } from '../core/rng.ts'
 import type { Entity } from '../entities/types.ts'
 import { Biome, idx, inBounds, moveCost, type Terrain } from './terrain.ts'
-import { getTerrain } from './terrain.ts'
+import { terrainOf } from './terrain.ts'
 
 /**
  * Fauna do jardim (GENESIS §4): duas espécies com comportamento simples por
@@ -269,7 +269,7 @@ export const faunaEngine: Engine<'world'> = {
   owns: ['world'],
   update({ tick, read, own, emit, rng }) {
     const world = own.world
-    const t = getTerrain(read.meta.seed)
+    const t = terrainOf(read.meta)
     // Ataques que o ENTITY ENGINE já aplicou podem sair do registro.
     world.attacks = world.attacks.filter((a) => a.seq > read.entities.attackCursor)
     const entities = Object.values(read.entities.byId)

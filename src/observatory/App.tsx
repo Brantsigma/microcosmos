@@ -3,7 +3,7 @@ import { CHRONICLE_THRESHOLD, type SimEvent } from '../core/events.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
 import type { FromHost, MindView, PlantView, Status, UniverseInfo } from '../sim-host/protocol.ts'
 import { MindInspector, BeingsBar } from './MindInspector.tsx'
-import { GardenRenderer, type PickedCell } from './garden/renderer.ts'
+import { GardenRenderer, type PickedCell, type Quality } from './garden/renderer.ts'
 import { SPECIES } from '../world/plants.ts'
 import { BIOME_LABEL, CELL_METERS, METERS_PER_HEIGHT, altitudeTempOffset, getTerrain } from '../world/terrain.ts'
 import { formatDuration, formatSimTime, timeOf } from '../core/clock.ts'
@@ -60,6 +60,11 @@ export function App() {
           setInfo(msg.info)
           setEvents(msg.chronicle)
           setPlants(msg.plants)
+          setFruits(undefined)
+          setPicked(undefined)
+          setSelected(null)
+          setMind(null)
+          setAway(undefined)
           if (msg.born) setIntro(0)
           return
         case 'catchUpConfirm':
@@ -95,6 +100,15 @@ export function App() {
     return off
   }, [])
 
+  const newUniverse = () => {
+    const ok = window.confirm(
+      'Começar um universo novo?\n\n' +
+        'O universo atual NÃO é apagado: ele é guardado num arquivo à parte, com a data no nome, junto com todo o diário. ' +
+        'O novo universo nasce com o jardim mais recente (vales, rio, lago, alagados, cachoeira e trilhas), outra semente e novos Adam e Eve.'
+    )
+    if (ok) window.microcosmos.send({ type: 'newUniverse' })
+  }
+
   // Sequência de abertura do Genesis: uma linha por vez.
   useEffect(() => {
     if (intro === null) return
@@ -129,7 +143,9 @@ export function App() {
       <main className="layout">
         {info && plants ? (
           <Garden
+            key={info.seed}
             seed={info.seed}
+            terrainVersion={info.terrainVersion}
             plants={plants}
             status={status}
             fruits={fruits}
@@ -146,7 +162,7 @@ export function App() {
           <BeingsBar beings={status?.beings ?? []} selected={selected} onSelect={select} />
           <div className="inspectors">
             {picked && info && (
-              <CellInspector cell={picked} seed={info.seed} fruits={fruits} plants={plants} status={status} onClose={() => setPicked(undefined)} />
+              <CellInspector cell={picked} seed={info.seed} terrainVersion={info.terrainVersion} fruits={fruits} plants={plants} status={status} onClose={() => setPicked(undefined)} />
             )}
             {selected && mind && mind.id === selected && (
               <MindInspector
@@ -170,7 +186,11 @@ export function App() {
             <span>{info.kind === 'canonical' ? 'universo canônico' : 'universo de laboratório'}</span>
             <span title={info.seed}>semente {info.seed.slice(0, 8)}…</span>
             <span>motor {info.engineVersion}</span>
+            <span>terreno v{info.terrainVersion}</span>
             <span>tick {status?.tick ?? 0}</span>
+            <button className="link" onClick={newUniverse} title="Guarda o universo atual num arquivo à parte e começa um novo">
+              novo universo…
+            </button>
           </>
         )}
       </footer>
@@ -211,6 +231,7 @@ function WeatherBadge({ status }: { status: Status }) {
 /** O jardim em 2.5D. O renderizador vive fora do React; aqui só ligamos os dados. */
 function Garden(props: {
   seed: string
+  terrainVersion: number
   plants: PlantView[]
   status?: Status
   fruits?: number[]
@@ -222,16 +243,20 @@ function Garden(props: {
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const garden = useRef<GardenRenderer | null>(null)
-  const { seed, plants, status, fruits, onPick, onSelectBeing, selected, followTick, mindMap } = props
+  const { seed, terrainVersion, plants, status, fruits, onPick, onSelectBeing, selected, followTick, mindMap } = props
   // O renderizador guarda os callbacks da primeira montagem; refs mantêm a versão atual.
   const selectRef = useRef(onSelectBeing)
   selectRef.current = onSelectBeing
 
   const [failed, setFailed] = useState<string>()
+  const [quality, setQuality] = useState<Quality>('alta')
+  const [sound, setSound] = useState(true)
 
   useEffect(() => {
     try {
-      garden.current = new GardenRenderer(hostRef.current!, seed, plants, onPick, (id) => selectRef.current(id))
+      garden.current = new GardenRenderer(hostRef.current!, seed, terrainVersion, plants, onPick, (id) => selectRef.current(id))
+      setQuality(garden.current.quality)
+      setSound(garden.current.soundOn)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
       return
@@ -249,7 +274,7 @@ function Garden(props: {
       garden.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed])
+  }, [seed, terrainVersion])
   useEffect(() => {
     if (!status) return
     garden.current?.setStatus(status)
@@ -281,17 +306,36 @@ function Garden(props: {
         <button title="Girar (E)" onClick={() => garden.current?.rotate(1)}>⟳</button>
         <button title="Aproximar (+)" onClick={() => garden.current?.zoomBy(1.25)}>+</button>
         <button title="Afastar (−)" onClick={() => garden.current?.zoomBy(0.8)}>−</button>
+        <button title={sound ? 'Silenciar o som ambiente' : 'Ligar o som ambiente'} onClick={() => setSound(garden.current?.toggleSound() ?? false)}>
+          {sound ? '♪' : '–♪'}
+        </button>
+        <select
+          title="Qualidade gráfica"
+          value={quality}
+          onChange={(e) => {
+            const q = e.target.value as Quality
+            garden.current?.setQuality(q)
+            setQuality(q)
+          }}
+        >
+          <option value="alta">alta</option>
+          <option value="media">média</option>
+          <option value="baixa">baixa</option>
+        </select>
       </div>
-      <div className="garden-hint">arraste para mover · roda do mouse para zoom · clique num habitante ou numa célula para inspecionar</div>
+      <div className="garden-hint">
+        arraste para mover · botão direito gira · roda do mouse aproxima · WASD/setas andam · Q/E giram · duplo clique centraliza · clique num habitante ou lugar para
+        inspecionar
+      </div>
       {mindMap && <div className="mindmap-hint">mapa mental: o escuro é o que ainda não foi visto</div>}
     </section>
   )
 }
 
 /** O criador vê tudo, inclusive o que os habitantes não sabem. */
-function CellInspector(props: { cell: PickedCell; seed: string; plants?: PlantView[]; fruits?: number[]; status?: Status; onClose: () => void }) {
-  const { cell, seed, plants, fruits, status, onClose } = props
-  const t = getTerrain(seed)
+function CellInspector(props: { cell: PickedCell; seed: string; terrainVersion: number; plants?: PlantView[]; fruits?: number[]; status?: Status; onClose: () => void }) {
+  const { cell, seed, terrainVersion, plants, fruits, status, onClose } = props
+  const t = getTerrain(seed, terrainVersion)
   const plantIndex = cell.plant && plants ? plants.findIndex((p) => p.id === cell.plant!.id) : -1
   const currentFruits = plantIndex >= 0 ? (fruits?.[plantIndex] ?? cell.plant?.fruits) : undefined
   const sp = cell.plant ? SPECIES[cell.plant.species] : undefined

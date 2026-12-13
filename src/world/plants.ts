@@ -77,7 +77,7 @@ export const SPECIES: Record<SpeciesId, Species> = {
     hidden: { nutrition: 0.05, hydration: 0.0, toxicity: 0 },
     maxFruits: 3,
     regrowPerDay: 0.6,
-    density: { [Biome.Grass]: 0.012, [Biome.Shore]: 0.04 },
+    density: { [Biome.Grass]: 0.012, [Biome.Shore]: 0.04, [Biome.Marsh]: 0.03 },
     fruitColor: 0xece3cf
   },
   P4: {

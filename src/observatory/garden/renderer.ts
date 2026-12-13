@@ -1,29 +1,27 @@
 import * as THREE from 'three'
 import type { AnimalView, BeingView, PlantView, Status } from '../../sim-host/protocol.ts'
-import { AnimalsLayer, BeingsLayer, heightAt } from './beings.ts'
-import { isSeen } from '../../cognition/seen.ts'
-import { Rng } from '../../core/rng.ts'
-import { SPECIES, type SpeciesId } from '../../world/plants.ts'
-import { Biome, getTerrain, idx, SIZE, WATER_LEVEL, type Terrain } from '../../world/terrain.ts'
+import { Biome, getTerrain, idx, SIZE, type Terrain } from '../../world/terrain.ts'
+import { Ambience } from './ambience.ts'
+import { buildAtmosphere, type Atmosphere, type Quality } from './atmosphere.ts'
+import { AnimalsLayer, BeingsLayer, standY } from './beings.ts'
+import { CameraRig } from './camera-rig.ts'
+import { buildFlora, type FloraView } from './flora.ts'
+import { buildPlantsView, type PlantsView } from './plants-view.ts'
+import { buildPost, type Post } from './post.ts'
+import { sceneUniforms } from './shaders.ts'
+import { buildSky, paletteFor, sunDirection, type Palette, type SkyView } from './sky.ts'
+import { EXT, ei, fieldOf, MARGIN, sampleField, surfaceY, HEIGHT_SCALE } from './space.ts'
+import { buildTerrainView, type TerrainView } from './terrain-view.ts'
+import { buildWaterView, type WaterView } from './water-view.ts'
 
 /**
- * Jardim em 2.5D: terreno low-poly em 3D, visto por uma câmera ortográfica
- * isométrica (sem perspectiva), como uma maquete. Só desenha: nenhuma regra
- * do universo mora aqui.
+ * O jardim como um diorama: chão esculpido, água viva, vegetação em camadas,
+ * céu e luz que mudam com a hora, partículas e som ambiente, visto por uma
+ * câmera em perspectiva de lente longa. Só desenha o que o estado diz;
+ * nenhuma regra do universo mora aqui.
  */
 
-/** Altura normalizada → unidades de cena (1 unidade = 1 célula = 8 m). */
-const HEIGHT_SCALE = 12
-const ELEVATION = Math.atan(1 / Math.SQRT2) // isométrico verdadeiro (~35,3°)
-
-const BIOME_COLORS: Record<number, [number, number]> = {
-  [Biome.DeepWater]: [0x1d3f5e, 0x1d3f5e],
-  [Biome.ShallowWater]: [0x3f6f78, 0x4a7a7a],
-  [Biome.Shore]: [0xc9b98a, 0xd8c99a],
-  [Biome.Grass]: [0x6c9a46, 0x86b257],
-  [Biome.Forest]: [0x3f6b35, 0x4f7d3e],
-  [Biome.Rock]: [0x8a8a84, 0xa3a29a]
-}
+export type { Quality }
 
 export interface PickedCell {
   x: number
@@ -33,40 +31,68 @@ export interface PickedCell {
   plant?: PlantView
 }
 
-const sceneHeight = (t: Terrain, x: number, y: number) => t.height[idx(x, y)]! * HEIGHT_SCALE
+export interface RenderStats {
+  fps: number
+  calls: number
+  triangles: number
+  quality: Quality
+}
+
+const QUALITY_KEY = 'mc.quality'
+const readQuality = (): Quality => {
+  const q = localStorage.getItem(QUALITY_KEY)
+  return q === 'media' || q === 'baixa' ? q : 'alta'
+}
 
 export class GardenRenderer {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
-  private readonly camera: THREE.OrthographicCamera
+  private readonly rig: CameraRig
   private readonly terrain: Terrain
-  private readonly terrainMesh: THREE.Mesh
-  private readonly sun = new THREE.DirectionalLight(0xffffff, 2)
-  private readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a4a2a, 0.6)
-  private readonly rain: THREE.Points
-  private readonly fruitMeshes = new Map<SpeciesId, { mesh: THREE.InstancedMesh; plants: number[] }>()
-  private readonly plants: PlantView[]
-  private readonly selection: THREE.Mesh
-  private readonly target = new THREE.Vector3(SIZE / 2, 0, SIZE / 2)
-  private rotation = Math.PI / 4
-  private status?: Status
-  private frame = 0
-  private disposed = false
-  private readonly resizeObserver: ResizeObserver
   private readonly host: HTMLElement
   private readonly onPick: (cell: PickedCell | undefined) => void
   private readonly onSelectBeing: (id: string | null) => void
+  private readonly plants: PlantView[]
+  private readonly sun = new THREE.DirectionalLight(0xffffff, 3)
+  private readonly hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a4a2a, 0.7)
+  private readonly sky: SkyView
+  private readonly ground: TerrainView
+  private readonly water: WaterView
+  private readonly plantsView: PlantsView
+  private flora!: FloraView
+  private atmosphere!: Atmosphere
+  private post!: Post
   private readonly beings: BeingsLayer
   private readonly animals: AnimalsLayer
+  private readonly selection: THREE.Mesh
+  private readonly ambience = new Ambience()
+  private readonly statsEl: HTMLDivElement
+  private readonly resizeObserver: ResizeObserver
+  private readonly keys = new Set<string>()
+  private readonly palette: Palette
+  private readonly shown: Palette
+  private qualityLevel: Quality
+  private status?: Status
   private following: string | null = null
   private focusedOnce = false
-  private lastFrame = performance.now()
-  private baseColors?: Float32Array
   private mindMapKey = ''
+  private frame = 0
+  private disposed = false
+  private lastFrame = performance.now()
+  private fpsTime = 0
+  private fpsFrames = 0
+  private fps = 0
+  private windPhase = Math.random() * 100
+  private readonly cleanup: (() => void)[] = []
+  /** Chamado a cada ~0,5 s com quadros por segundo e custo de desenho. */
+  onStats: ((s: RenderStats) => void) | null = null
+  /** Para capturas de tela e ajuste da direção de arte: força hora e clima (só desenho). */
+  readonly preview: { dayFraction: number | null; cloudiness: number | null; rain: number | null } = { dayFraction: null, cloudiness: null, rain: null }
 
   constructor(
     host: HTMLElement,
     seed: string,
+    terrainVersion: number,
     plants: PlantView[],
     onPick: (cell: PickedCell | undefined) => void,
     onSelectBeing: (id: string | null) => void
@@ -74,292 +100,161 @@ export class GardenRenderer {
     this.host = host
     this.onPick = onPick
     this.onSelectBeing = onSelectBeing
-    this.terrain = getTerrain(seed)
+    this.terrain = getTerrain(seed, terrainVersion)
     this.plants = plants.map((p) => ({ ...p }))
+    this.qualityLevel = readQuality()
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false })
+    // Tom neutro: preserva matiz e saturação da paleta (o ACES puxa os verdes para o amarelo).
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.info.autoReset = false
     host.appendChild(this.renderer.domElement)
 
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -500, 1000)
-    this.camera.zoom = 1.3
+    const t = this.terrain
+    this.rig = new CameraRig(1, { min: -8, max: SIZE + 8 })
+    this.rig.groundAt = (x, z) => surfaceY(t, x, z)
+    this.rig.focus(SIZE / 2, surfaceY(t, SIZE / 2, SIZE / 2), SIZE / 2, true)
+    this.rig.zoomTo(240)
 
-    this.scene.add(this.hemi)
+    this.palette = paletteFor(0.5, 0, 0)
+    this.shown = paletteFor(0.5, 0, 0)
+    this.scene.fog = new THREE.FogExp2(this.palette.fog.getHex(), 0.003)
+
+    // Luz.
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(2048, 2048)
-    const sc = this.sun.shadow.camera
-    sc.left = -80
-    sc.right = 80
-    sc.top = 80
-    sc.bottom = -80
-    sc.near = 1
-    sc.far = 400
-    this.sun.shadow.bias = -0.0008
-    this.sun.shadow.normalBias = 0.06
-    this.scene.add(this.sun)
-    this.scene.add(this.sun.target)
+    this.sun.shadow.bias = -0.0004
+    this.sun.shadow.normalBias = 0.04
+    this.scene.add(this.sun, this.sun.target, this.hemi)
 
-    this.terrainMesh = this.buildTerrain()
-    this.scene.add(this.terrainMesh)
-    this.scene.add(this.buildWater())
-    this.buildPlants()
-    this.buildDecoration()
-    this.rain = this.buildRain()
-    this.scene.add(this.rain)
-    this.beings = new BeingsLayer(host, this.terrain, (id) => this.onSelectBeing(id))
+    // Céu e névoa.
+    this.sky = buildSky()
+    this.sky.mist.position.y = -10
+    this.scene.add(this.sky.dome, this.sky.mist)
+
+    // Chão, água e plantas da simulação.
+    this.ground = buildTerrainView(t)
+    this.scene.add(this.ground.mesh, this.ground.skirt)
+    this.water = buildWaterView(t, this.ground.heightTexture)
+    this.scene.add(this.water.mesh)
+    if (this.water.falls) this.scene.add(this.water.falls)
+    this.plantsView = buildPlantsView(t, this.plants)
+    this.scene.add(this.plantsView.group)
+
+    this.beings = new BeingsLayer(host, t, (id) => this.onSelectBeing(id))
     this.scene.add(this.beings.group)
-    this.animals = new AnimalsLayer(host, this.terrain)
+    this.animals = new AnimalsLayer(host, t)
     this.scene.add(this.animals.group)
 
     this.selection = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.75, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false })
+      new THREE.RingGeometry(0.42, 0.56, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xfff4d0, transparent: true, opacity: 0.9, depthTest: false, fog: false })
     )
     this.selection.visible = false
-    this.selection.renderOrder = 10
+    this.selection.renderOrder = 30
     this.scene.add(this.selection)
 
+    this.statsEl = document.createElement('div')
+    this.statsEl.className = 'render-stats'
+    host.appendChild(this.statsEl)
+
+    this.buildQualityDependent()
     this.bindInput()
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(host)
     this.resize()
+    this.ambience.start()
+    ;(window as unknown as { __mcGarden?: GardenRenderer }).__mcGarden = this
     this.loop()
   }
 
-  // ───────────────────────── construção da cena ─────────────────────────
-
-  private buildTerrain(): THREE.Mesh {
-    const t = this.terrain
-    const tris = (SIZE - 1) * (SIZE - 1) * 2
-    const pos = new Float32Array(tris * 9)
-    const col = new Float32Array(tris * 9)
-    const rng = Rng.fromSeed(t.seed, 'render:terrain-tint')
-    const c = new THREE.Color()
-    const a = new THREE.Color()
-    const b = new THREE.Color()
-    let p = 0
-    const put = (x: number, y: number, color: THREE.Color) => {
-      pos[p] = x
-      pos[p + 1] = sceneHeight(t, x, y)
-      pos[p + 2] = y
-      col[p] = color.r
-      col[p + 1] = color.g
-      col[p + 2] = color.b
-      p += 3
-    }
-    for (let y = 0; y < SIZE - 1; y++) {
-      for (let x = 0; x < SIZE - 1; x++) {
-        const biome = t.biome[idx(x, y)]!
-        const [c1, c2] = BIOME_COLORS[biome]!
-        a.setHex(c1)
-        b.setHex(c2)
-        // Variação suave por célula e leve escurecimento com a altitude.
-        c.copy(a).lerp(b, rng.next())
-        const alt = t.height[idx(x, y)]!
-        if (biome === Biome.Grass || biome === Biome.Forest) c.lerp(new THREE.Color(0x8d9a6a), Math.max(0, alt - 0.45) * 1.2)
-        const c2b = c.clone().multiplyScalar(0.96)
-        put(x, y, c)
-        put(x, y + 1, c)
-        put(x + 1, y, c)
-        put(x + 1, y, c2b)
-        put(x, y + 1, c2b)
-        put(x + 1, y + 1, c2b)
-      }
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-    geo.computeVertexNormals()
-    this.baseColors = col.slice()
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }))
-    mesh.receiveShadow = true
-    return mesh
+  /** Enquadra um ponto na hora (capturas de tela). */
+  view(x: number, y: number, distance: number, yaw?: number, tilt?: number): void {
+    this.following = null
+    this.rig.focus(x, surfaceY(this.terrain, x, y), y)
+    this.rig.zoomTo(distance)
+    this.rig.snap(yaw, tilt)
   }
 
-  private buildWater(): THREE.Mesh {
-    const geo = new THREE.PlaneGeometry(SIZE - 1, SIZE - 1).rotateX(-Math.PI / 2)
-    const mesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({ color: 0x3f86c6, transparent: true, opacity: 0.78, roughness: 0.15, metalness: 0.1 })
-    )
-    mesh.position.set((SIZE - 1) / 2, WATER_LEVEL * HEIGHT_SCALE - 0.05, (SIZE - 1) / 2)
-    mesh.receiveShadow = true
-    return mesh
-  }
-
-  private buildPlants(): void {
-    const t = this.terrain
-    const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const s = new THREE.Vector3()
-    const v = new THREE.Vector3()
-    const rng = Rng.fromSeed(t.seed, 'render:plants')
-
-    const leaf = (hex: number) => new THREE.MeshStandardMaterial({ color: hex, flatShading: true, roughness: 0.9 })
-    const bodies = {
-      tree: { geo: new THREE.IcosahedronGeometry(0.62, 0), mat: leaf(0x2f6a2c), list: [] as PlantView[] },
-      trunk: { geo: new THREE.CylinderGeometry(0.08, 0.13, 1.0, 5), mat: leaf(0x6b4a2b), list: [] as PlantView[] },
-      bush: { geo: new THREE.IcosahedronGeometry(0.36, 0), mat: leaf(0x3d7a35), list: [] as PlantView[] },
-      ground: { geo: new THREE.ConeGeometry(0.22, 0.25, 5), mat: leaf(0x5d8f3e), list: [] as PlantView[] }
-    }
-    for (const p of this.plants) {
-      const form = SPECIES[p.species].features.form
-      if (form === 'tree') {
-        bodies.tree.list.push(p)
-        bodies.trunk.list.push(p)
-      } else bodies[form].list.push(p)
-    }
-    for (const [key, b] of Object.entries(bodies)) {
-      const mesh = new THREE.InstancedMesh(b.geo, b.mat, b.list.length)
-      mesh.castShadow = true
-      b.list.forEach((p, i) => {
-        const h = sceneHeight(t, p.x, p.y)
-        const jitter = rng.range(0.85, 1.15)
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, Math.PI * 2))
-        if (key === 'tree') v.set(p.x, h + 1.25, p.y)
-        else if (key === 'trunk') v.set(p.x, h + 0.5, p.y)
-        else if (key === 'bush') v.set(p.x, h + 0.25, p.y)
-        else v.set(p.x, h + 0.1, p.y)
-        s.setScalar(jitter)
-        m.compose(v, q, s)
-        mesh.setMatrixAt(i, m)
-      })
-      this.scene.add(mesh)
-    }
-
-    // Frutos: uma malha instanciada por espécie, escalada pela quantidade.
-    const fruitGeo: Record<SpeciesId, THREE.BufferGeometry> = {
-      P1: new THREE.IcosahedronGeometry(0.11, 0),
-      P2: new THREE.SphereGeometry(0.15, 6, 4).scale(1, 1.3, 1),
-      P3: new THREE.CapsuleGeometry(0.06, 0.22, 2, 5).rotateZ(Math.PI / 2.5),
-      P4: new THREE.IcosahedronGeometry(0.11, 0),
-      P5: new THREE.SphereGeometry(0.17, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)
-    }
-    for (const id of Object.keys(SPECIES) as SpeciesId[]) {
-      const indices = this.plants.map((p, i) => (p.species === id ? i : -1)).filter((i) => i >= 0)
-      // Até 3 frutos visíveis por planta, em posições fixas ao redor.
-      const mesh = new THREE.InstancedMesh(
-        fruitGeo[id],
-        new THREE.MeshStandardMaterial({ color: SPECIES[id].fruitColor, roughness: 0.5, flatShading: true }),
-        indices.length * 3
-      )
-      mesh.castShadow = true
-      this.fruitMeshes.set(id, { mesh, plants: indices })
-      this.scene.add(mesh)
-    }
-    this.updateFruits()
-  }
-
-  private updateFruits(): void {
-    const t = this.terrain
-    const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const s = new THREE.Vector3()
-    const v = new THREE.Vector3()
-    for (const [id, { mesh, plants }] of this.fruitMeshes) {
-      const sp = SPECIES[id]
-      plants.forEach((pi, k) => {
-        const p = this.plants[pi]!
-        const h = sceneHeight(t, p.x, p.y)
-        const visible = Math.ceil((p.fruits / sp.maxFruits) * 3)
-        for (let j = 0; j < 3; j++) {
-          const ang = (j / 3) * Math.PI * 2 + p.id
-          let y: number
-          let r: number
-          if (sp.features.form === 'tree') {
-            y = h + 1.1 + (j % 2) * 0.35
-            r = 0.55
-          } else if (sp.features.form === 'bush') {
-            y = h + 0.3 + (j % 2) * 0.12
-            r = 0.33
-          } else {
-            y = h + 0.06
-            r = 0.2
-          }
-          v.set(p.x + Math.cos(ang) * r, y, p.y + Math.sin(ang) * r)
-          s.setScalar(j < visible ? 1 : 0.0001)
-          m.compose(v, q, s)
-          mesh.setMatrixAt(k * 3 + j, m)
-        }
-      })
-      mesh.instanceMatrix.needsUpdate = true
-    }
-  }
-
-  /** Árvores sem fruto e pedras: só paisagem, mesma em toda abertura. */
-  private buildDecoration(): void {
-    const t = this.terrain
-    const rng = Rng.fromSeed(t.seed, 'render:decoration')
-    const occupied = new Set(this.plants.map((p) => idx(p.x, p.y)))
-    const pines: THREE.Vector3[] = []
-    const rocks: THREE.Vector3[] = []
-    for (let y = 0; y < SIZE; y++) {
-      for (let x = 0; x < SIZE; x++) {
-        const i = idx(x, y)
-        if (occupied.has(i)) continue
-        const b = t.biome[i]
-        const h = sceneHeight(t, x, y)
-        if (b === Biome.Forest && rng.chance(0.38)) pines.push(new THREE.Vector3(x + rng.range(-0.3, 0.3), h, y + rng.range(-0.3, 0.3)))
-        else if (b === Biome.Grass && rng.chance(0.012)) pines.push(new THREE.Vector3(x, h, y))
-        else if (b === Biome.Rock && rng.chance(0.07)) rocks.push(new THREE.Vector3(x + rng.range(-0.3, 0.3), h, y))
-      }
-    }
-    const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const s = new THREE.Vector3()
-    const pineMesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(0.55, 1.9, 6).translate(0, 1.35, 0),
-      new THREE.MeshStandardMaterial({ color: 0x24502a, flatShading: true, roughness: 0.9 }),
-      pines.length
-    )
-    const trunkMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.07, 0.1, 0.5, 5).translate(0, 0.25, 0),
-      new THREE.MeshStandardMaterial({ color: 0x5a3e24, flatShading: true }),
-      pines.length
-    )
-    pines.forEach((p, i) => {
-      s.setScalar(rng.range(0.75, 1.3))
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, 6.28))
-      m.compose(p, q, s)
-      pineMesh.setMatrixAt(i, m)
-      trunkMesh.setMatrixAt(i, m)
+  /** Posições exibidas dos habitantes (para capturas). */
+  beingsList(): { id: string; x: number; y: number }[] {
+    return this.beings.ids.map((id) => {
+      const p = this.beings.positionOf(id)!
+      return { id, x: p.x, y: p.y }
     })
-    pineMesh.castShadow = true
-    trunkMesh.castShadow = true
-    const rockMesh = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.4, 0),
-      new THREE.MeshStandardMaterial({ color: 0x7d7b74, flatShading: true }),
-      rocks.length
-    )
-    rocks.forEach((p, i) => {
-      s.set(rng.range(0.6, 1.6), rng.range(0.5, 1.1), rng.range(0.6, 1.6))
-      q.setFromEuler(new THREE.Euler(rng.range(0, 3), rng.range(0, 3), 0))
-      m.compose(p, q, s)
-      rockMesh.setMatrixAt(i, m)
+  }
+
+  /** Pula as transições de luz e vento (capturas de tela). */
+  settle(): void {
+    this.applyEnvironment(0.016)
+    const P = this.palette
+    const S = this.shown
+    for (const key of ['zenith', 'horizon', 'abyss', 'sun', 'hemiSky', 'hemiGround', 'fog'] as const) S[key].copy(P[key])
+    S.sunIntensity = P.sunIntensity
+    S.hemiIntensity = P.hemiIntensity
+    S.night = P.night
+    S.exposure = P.exposure
+  }
+
+  /** Pontos de interesse do jardim (para capturas e, no futuro, um tour). */
+  get landmarks(): { kind: string; x: number; y: number }[] {
+    return this.terrain.landmarks.map((l) => ({ kind: l.kind, x: l.x, y: l.y }))
+  }
+
+  // ───────────────────────── qualidade ─────────────────────────
+
+  get quality(): Quality {
+    return this.qualityLevel
+  }
+
+  get soundOn(): boolean {
+    return this.ambience.on
+  }
+
+  toggleSound(): boolean {
+    return this.ambience.toggle()
+  }
+
+  setQuality(q: Quality): void {
+    if (q === this.qualityLevel) return
+    this.qualityLevel = q
+    localStorage.setItem(QUALITY_KEY, q)
+    this.scene.remove(this.flora.group, this.atmosphere.group)
+    this.flora.dispose()
+    this.atmosphere.dispose()
+    this.post.dispose()
+    this.buildQualityDependent()
+    this.resize()
+  }
+
+  private buildQualityDependent(): void {
+    const q = this.qualityLevel
+    this.flora = buildFlora(this.terrain, this.plantsView.occupied, q)
+    this.scene.add(this.flora.group)
+    this.atmosphere = buildAtmosphere(this.terrain, this.ground.heightTexture, this.water.fallPoints, q)
+    this.scene.add(this.atmosphere.group)
+    const size = q === 'alta' ? 4096 : q === 'media' ? 2048 : 1024
+    this.sun.shadow.mapSize.set(size, size)
+    this.sun.shadow.map?.dispose()
+    this.sun.shadow.map = null
+    // PCF com raio: borda de sombra macia, mais larga quanto maior o mapa.
+    this.sun.shadow.radius = q === 'alta' ? 3 : q === 'media' ? 2 : 1
+    this.renderer.setPixelRatio(this.pixelRatio())
+    this.post = buildPost(this.renderer, this.scene, this.rig.camera, q, () => {
+      const list: THREE.Object3D[] = [this.sky.dome, this.sky.mist, this.water.mesh, this.selection]
+      if (this.water.falls) list.push(this.water.falls)
+      return list
     })
-    rockMesh.castShadow = true
-    this.scene.add(pineMesh, trunkMesh, rockMesh)
   }
 
-  private buildRain(): THREE.Points {
-    const n = 4000
-    const pos = new Float32Array(n * 3)
-    const rng = Rng.fromSeed('rain', 'render')
-    for (let i = 0; i < n; i++) {
-      pos[i * 3] = rng.range(0, SIZE)
-      pos[i * 3 + 1] = rng.range(0, 40)
-      pos[i * 3 + 2] = rng.range(0, SIZE)
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbfd4ef, size: 0.12, transparent: true, opacity: 0 }))
-    points.visible = false
-    return points
+  private pixelRatio(): number {
+    const dpr = window.devicePixelRatio || 1
+    return this.qualityLevel === 'alta' ? Math.min(dpr, 2) : this.qualityLevel === 'media' ? Math.min(dpr, 1.25) : 1
   }
 
-  // ───────────────────────── atualização ─────────────────────────
+  // ───────────────────────── dados da simulação ─────────────────────────
 
   setStatus(status: Status): void {
     this.status = status
@@ -367,9 +262,18 @@ export class GardenRenderer {
 
   setBeings(views: BeingView[]): void {
     this.beings.set(views)
-    if (!this.focusedOnce && views.length) {
+    if (!this.focusedOnce && views.length && this.preview.dayFraction === null) {
       this.focusedOnce = true
-      this.target.set(views[0]!.x, 0, views[0]!.y)
+      // Plano de abertura: do jardim inteiro até onde estão os habitantes.
+      const alive = views.filter((v) => v.alive)
+      const list = alive.length ? alive : views
+      const a = list[0]!
+      const b = list[1]
+      const close = b && Math.hypot(a.x - b.x, a.y - b.y) < 30
+      const x = close ? (a.x + b.x) / 2 : a.x
+      const y = close ? (a.y + b.y) / 2 : a.y
+      this.rig.focus(x, surfaceY(this.terrain, x, y), y)
+      this.rig.zoomTo(close ? 70 : 60)
     }
   }
 
@@ -381,37 +285,15 @@ export class GardenRenderer {
   follow(id: string | null): void {
     this.following = id
     this.beings.select(id)
-    if (id && this.camera.zoom < 4) {
-      this.camera.zoom = 4
-      this.camera.updateProjectionMatrix()
-    }
+    if (id && this.rig.zoomGoal > 50) this.rig.zoomTo(34)
   }
 
   /** Mostra só o que um habitante já viu (o resto fica escuro). null desliga. */
   setMindMap(seen: readonly number[] | null): void {
-    const key = seen ? seen.join(',') : ''
-    if (key === this.mindMapKey || !this.baseColors) return
+    const key = seen ? `${seen.length}:${seen[0] ?? ''}:${seen[seen.length - 1] ?? ''}:${seen.reduce((s, v) => (s + v) | 0, 0)}` : ''
+    if (key === this.mindMapKey) return
     this.mindMapKey = key
-    const attr = this.terrainMesh.geometry.getAttribute('color') as THREE.BufferAttribute
-    const col = attr.array as Float32Array
-    const base = this.baseColors
-    let p = 0
-    for (let y = 0; y < SIZE - 1; y++) {
-      for (let x = 0; x < SIZE - 1; x++) {
-        const known = !seen || isSeen(seen, idx(x, y))
-        for (let k = 0; k < 18; k++) {
-          const i = p + k
-          if (known) col[i] = base[i]!
-          else {
-            // Desconhecido: escuro e frio, como névoa.
-            const lum = (base[p + (k - (k % 3))]! + base[p + (k - (k % 3)) + 1]! + base[p + (k - (k % 3)) + 2]!) / 3
-            col[i] = lum * 0.22 + (k % 3 === 2 ? 0.07 : 0.03)
-          }
-        }
-        p += 18
-      }
-    }
-    attr.needsUpdate = true
+    this.ground.setSeen(seen)
   }
 
   setFruits(fruits: number[]): void {
@@ -419,146 +301,314 @@ export class GardenRenderer {
       const p = this.plants[i]
       if (p) p.fruits = f
     })
-    this.updateFruits()
+    this.plantsView.setFruits(fruits)
   }
 
-  private applyLighting(): void {
-    const st = this.status
-    const light = st?.light ?? 0.6
-    const f = st?.time.dayFraction ?? 0.4
-    const day = f >= 0.25 && f < 0.75
-    // Sol nasce a leste (+x) e se põe a oeste; à noite, a lua faz uma luz fraca e fria.
-    const arc = day ? (f - 0.25) / 0.5 : ((f + 0.25) % 1) / 0.5
-    const ang = arc * Math.PI
-    const dir = new THREE.Vector3(Math.cos(ang) * 0.9, Math.max(0.15, Math.sin(ang)), 0.45).normalize()
-    this.sun.position.copy(this.target).addScaledVector(dir, 150)
-    this.sun.target.position.copy(this.target)
-    const low = 1 - Math.sin(ang)
-    if (day) {
-      this.sun.color.setHSL(0.09 - 0.03 * (1 - low), 0.5 + 0.4 * low, 0.85 - 0.15 * low)
-      this.sun.intensity = 0.3 + light * 2.4
-    } else {
-      this.sun.color.setHex(0x9fb4ff)
-      this.sun.intensity = 0.35
-    }
-    const night = new THREE.Color(0x0b1026)
-    const sky = new THREE.Color(0x9cc6ec)
-    const clouds = st?.weather.cloudiness ?? 0
-    sky.lerp(new THREE.Color(0x8b96a3), clouds * 0.7)
-    const bg = night.clone().lerp(sky, Math.min(1, light * 1.4))
-    this.scene.background = bg
-    this.hemi.color.copy(bg).lerp(new THREE.Color(0xffffff), 0.3)
-    this.hemi.groundColor.setHex(day ? 0x3a4a2a : 0x101418)
-    this.hemi.intensity = 0.25 + light * 0.75
+  // ───────────────────────── câmera ─────────────────────────
 
-    const rainI = st?.weather.raining ? st.weather.rainIntensity : 0
-    this.rain.visible = rainI > 0
-    ;(this.rain.material as THREE.PointsMaterial).opacity = 0.25 + rainI * 0.5
+  rotate(steps: number): void {
+    this.rig.rotate(steps)
   }
 
-  private animateRain(dt: number): void {
-    if (!this.rain.visible) return
-    const pos = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute
-    const arr = pos.array as Float32Array
-    for (let i = 1; i < arr.length; i += 3) {
-      arr[i] = arr[i]! - dt * 28
-      if (arr[i]! < 0) arr[i] = 40
-    }
-    pos.needsUpdate = true
+  zoomBy(factor: number): void {
+    this.rig.zoomBy(factor)
   }
 
-  // ───────────────────────── câmera e entrada ─────────────────────────
-
-  private updateCamera(): void {
-    const dir = new THREE.Vector3(Math.sin(this.rotation) * Math.cos(ELEVATION), Math.sin(ELEVATION), Math.cos(this.rotation) * Math.cos(ELEVATION))
-    this.camera.position.copy(this.target).addScaledVector(dir, 300)
-    this.camera.lookAt(this.target)
+  focus(x: number, y: number): void {
+    this.rig.focus(x, surfaceY(this.terrain, x, y), y)
   }
 
   private resize(): void {
     const w = this.host.clientWidth || 1
     const h = this.host.clientHeight || 1
+    const pr = this.pixelRatio()
+    this.renderer.setPixelRatio(pr)
     this.renderer.setSize(w, h)
-    const halfH = 36
-    const halfW = halfH * (w / h)
-    this.camera.left = -halfW
-    this.camera.right = halfW
-    this.camera.top = halfH
-    this.camera.bottom = -halfH
-    this.camera.updateProjectionMatrix()
-  }
-
-  rotate(steps: number): void {
-    this.rotation += (steps * Math.PI) / 4
-  }
-
-  zoomBy(factor: number): void {
-    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, 0.6, 10)
-    this.camera.updateProjectionMatrix()
-  }
-
-  focus(x: number, y: number): void {
-    this.target.set(x, 0, y)
+    this.post.setSize(w, h, pr)
+    this.rig.setAspect(w / h)
+    this.atmosphere.uniforms.uPixelRatio.value = pr
+    this.atmosphere.uniforms.uViewH.value = h
   }
 
   private bindInput(): void {
     const el = this.renderer.domElement
-    let dragging = false
+    let mode: 'pan' | 'orbit' | null = null
     let moved = 0
     let last = { x: 0, y: 0 }
+    el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('pointerdown', (e) => {
-      dragging = true
+      this.ambience.start()
+      mode = e.button === 2 || e.button === 1 || e.shiftKey ? 'orbit' : 'pan'
       moved = 0
       last = { x: e.clientX, y: e.clientY }
       el.setPointerCapture(e.pointerId)
     })
     el.addEventListener('pointermove', (e) => {
-      if (!dragging) return
+      if (!mode) return
       const dx = e.clientX - last.x
       const dy = e.clientY - last.y
       moved += Math.abs(dx) + Math.abs(dy)
       last = { x: e.clientX, y: e.clientY }
-      const unitsPerPx = (this.camera.top - this.camera.bottom) / this.camera.zoom / el.clientHeight
-      const right = new THREE.Vector3(Math.cos(this.rotation), 0, -Math.sin(this.rotation))
-      const forward = new THREE.Vector3(-Math.sin(this.rotation), 0, -Math.cos(this.rotation))
-      this.target.addScaledVector(right, -dx * unitsPerPx)
-      this.target.addScaledVector(forward, (dy * unitsPerPx) / Math.sin(ELEVATION))
-      if (moved > 4) this.following = null
-      this.target.x = THREE.MathUtils.clamp(this.target.x, 0, SIZE)
-      this.target.z = THREE.MathUtils.clamp(this.target.z, 0, SIZE)
+      if (mode === 'orbit') this.rig.orbit(-dx * 0.006, dy * 0.003)
+      else {
+        this.rig.pan(dx, dy, el.clientHeight)
+        if (moved > 4) this.following = null
+      }
     })
     el.addEventListener('pointerup', (e) => {
-      dragging = false
-      if (moved < 4) this.pick(e)
+      const wasPan = mode === 'pan'
+      mode = null
+      if (wasPan && moved < 4) this.pick(e)
     })
-    el.addEventListener('wheel', (e) => {
-      e.preventDefault()
-      this.zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12)
-    }, { passive: false })
+    el.addEventListener('dblclick', (e) => {
+      const hit = this.groundHit(e)
+      if (hit) {
+        this.following = null
+        this.rig.focus(hit.x, hit.y, hit.z)
+        this.rig.zoomBy(1.6)
+      }
+    })
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        this.rig.zoomBy(Math.exp(-e.deltaY * 0.0012))
+      },
+      { passive: false }
+    )
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return
+      const k = e.key.toLowerCase()
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.keys.add(k)
+        this.following = null
+      }
+    }
+    const up = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase())
+    const blur = () => this.keys.clear()
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    this.cleanup.push(() => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    })
   }
 
-  private pick(e: PointerEvent): void {
+  private ray(e: { clientX: number; clientY: number }): THREE.Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect()
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
     const ray = new THREE.Raycaster()
-    ray.setFromCamera(ndc, this.camera)
-    const being = this.beings.pick(ray)
+    ray.setFromCamera(ndc, this.rig.camera)
+    return ray
+  }
+
+  /** Onde o raio toca o chão desenhado (marcha pelo relevo e refina por bisseção). */
+  private groundHit(e: { clientX: number; clientY: number }): THREE.Vector3 | null {
+    const r = this.ray(e).ray
+    const f = fieldOf(this.terrain)
+    const p = new THREE.Vector3()
+    const above = (s: number) => {
+      r.at(s, p)
+      return p.y > sampleField(f.height, p.x, p.z) * HEIGHT_SCALE
+    }
+    const step = Math.max(0.4, this.rig.distance / 300)
+    let prev = 0
+    for (let s = step; s < 3000; s += step) {
+      if (above(s)) {
+        prev = s
+        continue
+      }
+      r.at(s, p)
+      const ex = Math.round(p.x + MARGIN)
+      const ey = Math.round(p.z + MARGIN)
+      if (ex < 0 || ey < 0 || ex >= EXT || ey >= EXT || f.island[ei(ex, ey)]! < 0.5) {
+        if (p.y < -12) return null
+        prev = s
+        continue
+      }
+      let lo = prev
+      let hi = s
+      for (let k = 0; k < 10; k++) {
+        const mid = (lo + hi) / 2
+        if (above(mid)) lo = mid
+        else hi = mid
+      }
+      return r.at(hi, new THREE.Vector3())
+    }
+    return null
+  }
+
+  private pick(e: PointerEvent): void {
+    const being = this.beings.pick(this.ray(e))
     if (being) {
       this.onSelectBeing(being)
       return
     }
-    const hit = ray.intersectObject(this.terrainMesh)[0]
-    if (!hit) {
+    const hit = this.groundHit(e)
+    const x = hit ? Math.round(hit.x) : -1
+    const y = hit ? Math.round(hit.z) : -1
+    if (!hit || x < 0 || y < 0 || x >= SIZE || y >= SIZE) {
       this.selection.visible = false
       this.onPick(undefined)
       return
     }
-    const x = THREE.MathUtils.clamp(Math.round(hit.point.x), 0, SIZE - 1)
-    const y = THREE.MathUtils.clamp(Math.round(hit.point.z), 0, SIZE - 1)
-    this.selection.position.set(x, sceneHeight(this.terrain, x, y) + 0.05, y)
+    this.selection.position.set(x, standY(this.terrain, x, y) + 0.06, y)
     this.selection.visible = true
     const plant = this.plants.find((p) => p.x === x && p.y === y)
     this.onPick({ x, y, biome: this.terrain.biome[idx(x, y)]! as Biome, height: this.terrain.height[idx(x, y)]!, plant })
+  }
+
+  // ───────────────────────── luz, tempo e ambiente ─────────────────────────
+
+  private applyEnvironment(dt: number): void {
+    const st = this.status
+    const pv = this.preview
+    const f = pv.dayFraction ?? st?.time.dayFraction ?? 0.4
+    const cloud = pv.cloudiness ?? st?.weather.cloudiness ?? 0.2
+    const rain = pv.rain ?? (st?.weather.raining ? st.weather.rainIntensity : 0)
+    const { dir, elevation } = sunDirection(f)
+    paletteFor(elevation, cloud, rain, this.palette)
+    // Transições suaves (a hora avança em saltos de status).
+    const k = 1 - Math.exp(-dt * 2.5)
+    const P = this.palette
+    const S = this.shown
+    for (const key of ['zenith', 'horizon', 'abyss', 'sun', 'hemiSky', 'hemiGround', 'fog'] as const) S[key].lerp(P[key], k)
+    S.sunIntensity += (P.sunIntensity - S.sunIntensity) * k
+    S.hemiIntensity += (P.hemiIntensity - S.hemiIntensity) * k
+    S.night += (P.night - S.night) * k
+    S.exposure += (P.exposure - S.exposure) * k
+
+    // Vento de apresentação: mais forte com nuvens e chuva, com rajadas lentas.
+    this.windPhase += dt
+    const gust = 0.5 + 0.5 * Math.sin(this.windPhase * 0.11) * Math.sin(this.windPhase * 0.047 + 1.3)
+    const windTarget = 0.22 + cloud * 0.25 + rain * 0.4 + gust * 0.2
+    const W = sceneUniforms.uWindStrength
+    W.value += (windTarget - W.value) * (1 - Math.exp(-dt * 0.5))
+    const ang = 0.35 + Math.sin(this.windPhase * 0.013) * 0.6
+    sceneUniforms.uWindDir.value.set(Math.cos(ang), Math.sin(ang))
+    sceneUniforms.uCloudiness.value += (cloud - sceneUniforms.uCloudiness.value) * k
+    sceneUniforms.uCloudShift.value.addScaledVector(sceneUniforms.uWindDir.value, dt * 0.012 * (0.5 + W.value))
+    sceneUniforms.uTime.value += dt
+
+    // Sol (ou lua) e sombras ajustadas ao que a câmera vê.
+    const target = this.rig.target
+    const ext = THREE.MathUtils.clamp(this.rig.distance * 0.62, 22, 125)
+    const sc = this.sun.shadow.camera
+    if (sc.right !== ext) {
+      sc.left = -ext
+      sc.right = ext
+      sc.top = ext
+      sc.bottom = -ext
+      sc.near = 1
+      sc.far = 420
+      sc.updateProjectionMatrix()
+    }
+    const texel = (2 * ext) / this.sun.shadow.mapSize.x
+    const basis = new THREE.Matrix4().lookAt(new THREE.Vector3(), dir.clone().negate(), new THREE.Vector3(0, 1, 0))
+    const inv = basis.clone().invert()
+    const p = target.clone().applyMatrix4(inv)
+    p.x = Math.round(p.x / texel) * texel
+    p.y = Math.round(p.y / texel) * texel
+    p.applyMatrix4(basis)
+    this.sun.target.position.copy(p)
+    this.sun.position.copy(p).addScaledVector(dir, 200)
+    this.sun.color.copy(S.sun)
+    this.sun.intensity = S.sunIntensity
+    this.hemi.color.copy(S.hemiSky)
+    this.hemi.groundColor.copy(S.hemiGround)
+    this.hemi.intensity = S.hemiIntensity
+    this.renderer.toneMappingExposure = S.exposure
+    sceneUniforms.uSunDir.value.copy(dir)
+    sceneUniforms.uSunLight.value.copy(S.sun).multiplyScalar(S.sunIntensity * 0.32)
+    // Recorte das copas entre a câmera e o que ela olha (só de perto).
+    sceneUniforms.uFocus.value.copy(target)
+    // Só ao acompanhar um habitante: aí o que importa é vê-lo, não a copa.
+    const cut = this.following ? (1 - THREE.MathUtils.smoothstep(this.rig.distance, 45, 85)) * 3.2 : 0
+    sceneUniforms.uCut.value += (cut - sceneUniforms.uCut.value) * k
+
+    // Névoa proporcional ao zoom: perspectiva aérea sem apagar o jardim de longe.
+    const fog = this.scene.fog as THREE.FogExp2
+    fog.color.copy(S.fog)
+    fog.density = (0.42 + rain * 0.35) / (this.rig.distance + 75)
+
+    const su = this.sky.uniforms
+    su.uZenith.value.copy(S.zenith)
+    su.uHorizon.value.copy(S.horizon)
+    su.uAbyss.value.copy(S.abyss)
+    su.uSunDir.value.copy(dir)
+    su.uSunColor.value.copy(S.sun)
+    su.uNight.value = S.night
+    su.uElevation.value = elevation
+    this.sky.dome.position.copy(this.rig.camera.position)
+    this.sky.mist.position.x = target.x
+    this.sky.mist.position.z = target.z
+
+    const wu = this.water.uniforms
+    wu.uSunDir.value.copy(dir)
+    wu.uSunColor.value.copy(S.sun).multiplyScalar(Math.min(1.4, S.sunIntensity / 2.2))
+    wu.uSkyZenith.value.copy(S.zenith)
+    wu.uSkyHorizon.value.copy(S.horizon)
+    wu.uFogColor.value.copy(S.fog)
+    wu.uFogDensity.value = fog.density
+    wu.uNight.value = S.night
+
+    const au = this.atmosphere.uniforms
+    au.uCenter.value.copy(target)
+    au.uBox.value = THREE.MathUtils.clamp(this.rig.distance * 1.1, 40, 150)
+    au.uDay.value = Math.max(0, 1 - S.night * 1.3) * (1 - cloud * 0.6)
+    au.uNight.value = S.night
+    au.uSunColor.value.copy(S.sun)
+    au.uRain.value = rain
+    // Névoa nos vales: ao amanhecer, à noite e com chuva.
+    const dawn = Math.exp(-(((f - 0.27) / 0.05) ** 2))
+    au.uMistiness.value = Math.min(1, dawn * 0.85 + S.night * 0.4 + rain * 0.4 + cloud * 0.12)
+    au.uFogColor.value.copy(S.fog)
+    au.uFogDensity.value = fog.density
+    au.uAmbient.value.copy(S.hemiSky).multiplyScalar(0.35 + S.hemiIntensity * 0.4)
+
+    this.post.finish.uniforms.uWarm!.value = Math.max(0, 1 - Math.abs(elevation - 0.08) / 0.25) * (1 - cloud)
+    this.post.finish.uniforms.uNight!.value = S.night
+
+    // Som: perto de água corrente e da cachoeira, conforme o que a câmera olha.
+    const near = Math.max(0, 1 - this.rig.distance / 140)
+    this.ambience.update({
+      wind: W.value,
+      water: this.waterNear(target) * near,
+      fall: this.fallNear(target) * near,
+      day: Math.max(0, 1 - S.night * 1.5),
+      night: S.night,
+      rain,
+      activity: st && st.speed === 0 ? 0.6 : 1
+    })
+  }
+
+  private waterCache = { x: Infinity, z: Infinity, v: 0 }
+  private waterNear(p: THREE.Vector3): number {
+    const c = this.waterCache
+    if (Math.abs(p.x - c.x) + Math.abs(p.z - c.z) < 2) return c.v
+    const f = fieldOf(this.terrain)
+    let best = 99
+    for (let dy = -14; dy <= 14; dy += 2) {
+      for (let dx = -14; dx <= 14; dx += 2) {
+        const ex = Math.round(p.x + dx + MARGIN)
+        const ey = Math.round(p.z + dy + MARGIN)
+        if (ex < 0 || ey < 0 || ex >= EXT || ey >= EXT) continue
+        if (f.water[ei(ex, ey)]! > 0) best = Math.min(best, Math.hypot(dx, dy))
+      }
+    }
+    c.x = p.x
+    c.z = p.z
+    c.v = Math.max(0, 1 - best / 16)
+    return c.v
+  }
+
+  private fallNear(p: THREE.Vector3): number {
+    let best = Infinity
+    for (const q of this.water.fallPoints) best = Math.min(best, Math.hypot(q.x - p.x, q.z - p.z))
+    return Math.max(0, 1 - best / 26)
   }
 
   private loop = (): void => {
@@ -567,30 +617,57 @@ export class GardenRenderer {
     const now = performance.now()
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000)
     this.lastFrame = now
-    this.applyLighting()
-    this.animateRain(dt)
+
+    // Teclado: mover o alvo.
+    if (this.keys.size) {
+      const fwd = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0) - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0)
+      const right = (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0) - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0)
+      this.rig.nudge(fwd, right, dt)
+    }
     if (this.following) {
       const p = this.beings.positionOf(this.following)
-      if (p) {
-        const k = Math.min(1, dt * 3)
-        this.target.x += (p.x - this.target.x) * k
-        this.target.z += (p.y - this.target.z) * k
-        // Mira na altura do habitante (no alto do morro ele ficaria fora do centro).
-        this.target.y += (heightAt(this.terrain, p.x, p.y) * HEIGHT_SCALE - this.target.y) * k
-      }
+      if (p) this.rig.focus(p.x, standY(this.terrain, p.x, p.y) + 0.6, p.y)
     }
-    this.updateCamera()
-    this.beings.animate(dt, this.camera, this.host.clientWidth, this.host.clientHeight)
-    this.animals.animate(dt, this.camera, this.host.clientWidth, this.host.clientHeight)
-    this.renderer.render(this.scene, this.camera)
+    this.rig.update(dt)
+    this.applyEnvironment(dt)
+    this.flora.update(this.rig.camera)
+    const night = this.shown.night
+    this.beings.animate(dt, this.rig.camera, this.host.clientWidth, this.host.clientHeight, night)
+    this.animals.animate(dt, this.rig.camera, this.host.clientWidth, this.host.clientHeight)
+    if (this.selection.visible) (this.selection.material as THREE.MeshBasicMaterial).opacity = 0.6 + 0.3 * Math.sin(now / 300)
+
+    this.renderer.info.reset()
+    this.post.composer.render(dt)
+
+    this.fpsFrames++
+    this.fpsTime += dt
+    if (this.fpsTime >= 0.5) {
+      this.fps = this.fpsFrames / this.fpsTime
+      this.fpsFrames = 0
+      this.fpsTime = 0
+      const info = this.renderer.info.render
+      const s: RenderStats = { fps: this.fps, calls: info.calls, triangles: info.triangles, quality: this.qualityLevel }
+      this.statsEl.textContent = `${Math.round(s.fps)} fps · ${s.calls} chamadas · ${(s.triangles / 1e6).toFixed(2)} M triângulos`
+      this.onStats?.(s)
+    }
   }
 
   dispose(): void {
     this.disposed = true
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
+    for (const c of this.cleanup) c()
+    this.ambience.dispose()
     this.beings.dispose()
     this.animals.dispose()
+    this.flora.dispose()
+    this.atmosphere.dispose()
+    this.plantsView.dispose()
+    this.water.dispose()
+    this.ground.dispose()
+    this.sky.dispose()
+    this.post.dispose()
+    this.statsEl.remove()
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { AnimalView, BeingView } from '../../sim-host/protocol.ts'
 import { ACTION_LABEL } from '../../simulation/observer.ts'
-import { idx, SIZE, type Terrain } from '../../world/terrain.ts'
+import type { Terrain } from '../../world/terrain.ts'
+import { surfaceY, waterY } from './space.ts'
 
 /**
  * Habitantes no jardim: humanoides estilizados low-poly (não robôs), na mesma
@@ -9,9 +10,8 @@ import { idx, SIZE, type Terrain } from '../../world/terrain.ts'
  * interpolação visual entre ticks e não afeta a simulação.
  */
 
-const HEIGHT_SCALE = 12
 /** Escala visual: maior que o real (1 célula = 8 m) para ser legível na maquete. */
-const FIGURE_SCALE = 1.7
+const FIGURE_SCALE = 1.45
 
 interface Look {
   skin: number
@@ -49,10 +49,12 @@ class Figure {
   private saidTick = -1
   /** Tempo real (s) restante para mostrar o balão e o gesto. */
   private speech = 0
+  private readonly seedPhase: number
   view: BeingView
 
   constructor(view: BeingView, labels: HTMLElement, onClick: () => void) {
     this.view = view
+    this.seedPhase = [...view.id].reduce((a, c) => a + c.charCodeAt(0), 0) * 1.37
     const look = LOOKS[view.id] ?? DEFAULT_LOOK
     const skin = mat(look.skin)
     const hair = mat(look.hair)
@@ -127,7 +129,7 @@ class Figure {
   }
 
   /** Avança a animação. Retorna a posição 3D da cabeça (para o rótulo). */
-  animate(dt: number, terrain: Terrain): THREE.Vector3 {
+  animate(dt: number, terrain: Terrain, night = 0): THREE.Vector3 {
     this.t += dt
     this.speech = Math.max(0, this.speech - dt)
     const before = this.shown.clone()
@@ -142,7 +144,7 @@ class Figure {
     diff = Math.atan2(Math.sin(diff), Math.cos(diff))
     this.facing += diff * Math.min(1, dt * 6)
 
-    const h = heightAt(terrain, this.shown.x, this.shown.y) * HEIGHT_SCALE
+    const h = standY(terrain, this.shown.x, this.shown.y)
     this.root.position.set(this.shown.x, h, this.shown.y)
     this.root.rotation.y = Math.PI / 2 - this.facing
 
@@ -183,17 +185,31 @@ class Figure {
       this.torso.rotation.x = 0.95
       armL = -0.9
       armR = -0.9
+    } else if (v.action === 'rest' && night > 0.55) {
+      // Descanso no escuro: deitado de costas, acordado, olhando o céu.
+      this.pose.rotation.x = -Math.PI / 2
+      this.pose.position.y = (0.13 + Math.sin(this.t * 1.1) * 0.006) * S
+      this.torso.rotation.y = this.look(0.12) * 0.5
+      armL = -0.25 + Math.sin(this.t * 0.21) * 0.08
+      armR = -2.6 // mão atrás da cabeça
+      this.legL.rotation.x = 0.05
+      this.legR.rotation.x = -0.35 + Math.sin(this.t * 0.17) * 0.1
     } else if (v.action === 'rest') {
-      // Sentado.
-      this.pose.position.y = -0.4 * S
-      this.legL.rotation.x = -1.45
-      this.legR.rotation.x = -1.45
-      armL = -0.25
-      armR = -0.25
+      // Sentado abraçando os joelhos; respira e olha em volta.
+      this.pose.position.y = -0.36 * S
+      this.legL.rotation.x = -1.05
+      this.legR.rotation.x = -1.1
+      this.torso.rotation.x = 0.18 + Math.sin(this.t * 1.3) * 0.015
+      this.torso.rotation.y = this.look(0.25) * 0.7
+      armL = -1.0
+      armR = -1.0
     } else {
-      // Parado: respiração e leve olhar ao redor.
-      this.torso.rotation.y = Math.sin(this.t * 0.5) * 0.25
+      // Parado: respira, troca o peso de perna e olha ao redor.
+      this.torso.rotation.y = this.look(0.35)
+      this.pose.rotation.z = Math.sin(this.t * 0.37) * 0.025
       this.pose.position.y = Math.sin(this.t * 1.8) * 0.006 * S
+      armL = Math.sin(this.t * 0.43) * 0.06
+      armR = Math.sin(this.t * 0.51 + 1) * 0.06
     }
     if (v.action !== 'rest' || !v.alive) {
       this.legL.rotation.x = legSwing
@@ -206,6 +222,14 @@ class Figure {
 
     const headUp = (v.asleep || !v.alive ? 0.35 : 1.0) * S + 0.4
     return new THREE.Vector3(this.shown.x, h + headUp, this.shown.y)
+  }
+
+  /** Olhar ao redor: pausas olhando para um lado, viradas suaves para outro. */
+  private look(speed: number): number {
+    const t = this.t * speed + this.seedPhase
+    const raw = Math.sin(t) * 0.6 + Math.sin(t * 2.3 + 1.7) * 0.3 + Math.sin(t * 0.37 + 4) * 0.4
+    // Achata o meio: a cabeça fica parada mais tempo nos extremos.
+    return Math.tanh(raw * 2.2) * 0.45
   }
 
   setLabel(selected: boolean): void {
@@ -227,19 +251,14 @@ class Figure {
   }
 }
 
-/** Altura do terreno com interpolação bilinear (o habitante anda entre células). */
-export function heightAt(t: Terrain, x: number, y: number): number {
-  const cx = Math.max(0, Math.min(SIZE - 1.001, x))
-  const cy = Math.max(0, Math.min(SIZE - 1.001, y))
-  const x0 = Math.floor(cx)
-  const y0 = Math.floor(cy)
-  const fx = cx - x0
-  const fy = cy - y0
-  const h00 = t.height[idx(x0, y0)]!
-  const h10 = t.height[idx(x0 + 1, y0)]!
-  const h01 = t.height[idx(x0, y0 + 1)]!
-  const h11 = t.height[idx(x0 + 1, y0 + 1)]!
-  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy
+/**
+ * Altura onde um corpo fica de pé: o chão desenhado, ou dentro d'água com a
+ * água na cintura (o leito do rio é mais fundo no desenho que no mapa).
+ */
+export function standY(t: Terrain, x: number, y: number): number {
+  const ground = surfaceY(t, x, y)
+  const w = waterY(t, x, y)
+  return w === null ? ground : Math.max(ground, w - 0.45)
 }
 
 export class BeingsLayer {
@@ -311,9 +330,9 @@ export class BeingsLayer {
     return null
   }
 
-  animate(dt: number, camera: THREE.Camera, width: number, height: number): void {
+  animate(dt: number, camera: THREE.Camera, width: number, height: number, night = 0): void {
     for (const [id, f] of this.figures) {
-      const head = f.animate(dt, this.terrain)
+      const head = f.animate(dt, this.terrain, night)
       const sel = id === this.selected
       f.setLabel(sel)
       const p = head.project(camera)
@@ -409,7 +428,7 @@ class Beast {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff))
       this.facing += diff * Math.min(1, dt * 8)
     }
-    const h = heightAt(terrain, this.shown.x, this.shown.y) * HEIGHT_SCALE
+    const h = standY(terrain, this.shown.x, this.shown.y)
     this.root.position.set(this.shown.x, h, this.shown.y)
     this.root.rotation.y = Math.PI / 2 - this.facing
     this.phase += step * 10
