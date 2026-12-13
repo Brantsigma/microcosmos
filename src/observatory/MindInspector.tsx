@@ -30,12 +30,13 @@ export function BeingsBar({ beings, selected, onSelect }: { beings: BeingView[];
   )
 }
 
-type Tab = 'agora' | 'saber' | 'memoria' | 'desenvolvimento'
+type Tab = 'agora' | 'saber' | 'social' | 'memoria' | 'desenvolvimento'
 const TABS: [Tab, string][] = [
   ['agora', 'Agora'],
   ['saber', 'Conhecimento'],
+  ['social', 'Social'],
   ['memoria', 'Memória'],
-  ['desenvolvimento', 'Desenvolvimento']
+  ['desenvolvimento', 'Capacidades']
 ]
 
 export function MindInspector(props: {
@@ -78,6 +79,7 @@ export function MindInspector(props: {
       </nav>
       {tab === 'agora' && <Now m={m} tick={tick} />}
       {tab === 'saber' && <Knowledge m={m} />}
+      {tab === 'social' && <Social m={m} tick={tick} />}
       {tab === 'memoria' && <Memory m={m} />}
       {tab === 'desenvolvimento' && <Development m={m} />}
     </section>
@@ -225,6 +227,95 @@ function Truth({ v, belief }: { v: number; belief: number }) {
       {' '}
       {v.toFixed(2)}
     </span>
+  )
+}
+
+function Social({ m, tick }: { m: MindView; tick: number }) {
+  const s = m.social
+  return (
+    <div className="tab-body">
+      <Bar label="quer companhia" value={s.socialNeed} bad />
+      <h3>Outros</h3>
+      {s.others.length === 0 ? (
+        <div className="muted">Ninguém percebido ainda.</div>
+      ) : (
+        s.others.map((o) => {
+          const r = s.relations.find((x) => x.id === o.id)
+          return (
+            <div key={o.id} className="other">
+              <div>
+                <b>{o.name}</b>{' '}
+                <span className="muted">
+                  {o.still ? 'imóvel' : tick - o.lastSeen < 5 ? `à vista · ${o.inferred}` : `visto há ${formatDuration(tick - o.lastSeen)}`}
+                </span>
+              </div>
+              {r && (
+                <>
+                  <Bar label="familiaridade" value={r.familiarity} />
+                  <Bar label="confiança" value={r.trust} />
+                  <Bar label="afeto" value={(r.affection + 1) / 2} hint={`${r.affection.toFixed(2)} (−1 a 1)`} />
+                  <div className="muted small">
+                    {r.encounters} encontros · {r.understood} de {r.exchanges} gestos entendidos
+                  </div>
+                </>
+              )}
+            </div>
+          )
+        })
+      )}
+      <h3>Criaturas</h3>
+      {s.creatures.length === 0 ? (
+        <div className="muted">Nenhuma ainda.</div>
+      ) : (
+        s.creatures.map((c) => (
+          <Bar key={c.look} label={c.label} value={c.danger} bad hint={`perigo associado${c.source === 'observation' ? ' (aprendido observando)' : ''}`} />
+        ))
+      )}
+      <h3>Vocabulário</h3>
+      {s.lexicon.length === 0 ? (
+        <div className="muted">Nenhum som com significado ainda.</div>
+      ) : (
+        <table className="beliefs lexicon">
+          <thead>
+            <tr>
+              <th>som</th>
+              <th>parece significar</th>
+              <th>força</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.lexicon.map((w) => (
+              <tr key={w.word} className={w.shared ? '' : 'generalized'}>
+                <td className="word">“{w.word}”</td>
+                <td>
+                  {w.label}
+                  {w.shared && <span className="tag">compartilhado</span>}
+                </td>
+                <td>{w.strength.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {s.recent.length > 0 && (
+        <>
+          <h3>Trocas recentes</h3>
+          <ul className="episodes">
+            {s.recent.map((u, i) => (
+              <li key={i}>
+                <time>{formatSimTime(timeOf(u.tick)).slice(10)}</time>
+                {u.speaker} → {u.hearer}: “{u.word}” <span className="muted">({u.label})</span>{' '}
+                <span className={u.success ? 'pos' : u.attended ? '' : 'muted'}>{u.success ? 'entendido' : u.attended ? 'olhou' : 'ignorado'}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="footnote">
+        Os sons são sílabas sorteadas dentro do universo. A coluna “parece significar” é a legenda do observador: uma
+        interpretação do que o som está associado na mente do habitante, não uma tradução.
+      </p>
+    </div>
   )
 }
 

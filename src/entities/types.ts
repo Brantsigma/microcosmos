@@ -1,4 +1,5 @@
 import type { PerceptibleFeatures, SpeciesId } from '../world/plants.ts'
+import type { AnimalSpecies } from '../world/fauna.ts'
 
 /**
  * Traços de personalidade (GENESIS §3). Valores 0–1. São condições iniciais:
@@ -72,6 +73,8 @@ export type Outcome =
   | { kind: 'arrived'; tick: number; x: number; y: number }
   | { kind: 'blocked'; tick: number; x: number; y: number }
   | { kind: 'woke'; tick: number }
+  /** Ferido por um animal. `look` é a aparência de quem atacou. */
+  | { kind: 'attacked'; tick: number; animalId: number; look: string; damage: number; x: number; y: number }
 
 /** O que o habitante percebe neste tick. Só isto chega à mente. */
 export interface Percepts {
@@ -111,15 +114,25 @@ export interface PerceivedPlant {
 }
 
 export interface PerceivedAgent {
+  /** "E002" para habitantes, "animal:7" para animais. */
   id: string
   x: number
   y: number
   distance: number
   kind: 'humanoid' | 'animal'
+  /** Aparência ("humanoid" ou "creature:large|brown|quadruped"). */
+  look: string
   /** Ação visível (para observação e imitação). */
-  action: ActionKind
+  action: ActionKind | 'graze' | 'flee' | 'threat' | 'attack' | 'wander'
   plantId?: number
+  /** Gesto ou som visível neste tick. */
   signal?: string
+  targetEntity?: string
+  alive: boolean
+  asleep: boolean
+  /** Sinais visíveis no corpo do outro: náusea, ferimento. */
+  looksSick: boolean
+  looksHurt: boolean
 }
 
 export interface Entity {

@@ -254,6 +254,7 @@ function Garden(props: {
     if (!status) return
     garden.current?.setStatus(status)
     garden.current?.setBeings(status.beings)
+    garden.current?.setAnimals(status.animals)
   }, [status])
   useEffect(() => {
     garden.current?.follow(selected)

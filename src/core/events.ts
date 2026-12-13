@@ -6,7 +6,7 @@
  * ("por que isso aconteceu?").
  */
 
-export type Actor = 'world' | 'creator' | 'genesis' | `entity:${string}`
+export type Actor = 'world' | 'creator' | 'genesis' | 'social' | `entity:${string}` | `animal:${number}`
 
 export interface SimEvent<T = Record<string, unknown>> {
   /** Número sequencial no universo; atribuído ao emitir. */

@@ -104,7 +104,7 @@ button { font: inherit; color: inherit; }
 .head-actions button.on { color: #ffe9a8; border-color: #ffe9a8; }
 .mind-sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 -16px 8px; padding: 0 12px; }
-.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 4px 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
 .tab-body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
 .tab-body h3:first-child { margin-top: 4px; }
@@ -135,3 +135,11 @@ table.beliefs { width: 100%; border-collapse: collapse; font-size: 12px; margin-
 .traits { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
 .chronicle { min-height: 160px; }
 .mind dl { grid-template-columns: 130px 1fr; }
+.being-label .speech { display: block; font-style: normal; margin: -2px -4px 3px; padding: 2px 6px; border-radius: 8px; background: #f3ead8; color: #1b1a16; font-family: var(--mono); font-size: 11px; }
+.being-label .speech.ok { background: #cfeedd; }
+.being-label .speech small { display: block; font-family: var(--sans); font-size: 9px; color: #6b6558; }
+.animal-label { position: absolute; left: 0; top: 0; padding: 1px 6px; border-radius: 8px; background: rgba(120, 30, 20, 0.8); color: #fff; font-size: 10px; pointer-events: none; }
+.other { margin-bottom: 10px; }
+.small { font-size: 11px; }
+.lexicon .word { font-family: var(--mono); color: #f3ead8; }
+.tabs { flex-wrap: wrap; }

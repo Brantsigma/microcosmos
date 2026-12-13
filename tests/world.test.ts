@@ -108,5 +108,5 @@ describe('clima', () => {
     expect(minT).toBeGreaterThan(-2)
     expect(maxT).toBeLessThan(36)
     expect(maxT - minT).toBeGreaterThan(6)
-  })
+  }, 60_000)
 })

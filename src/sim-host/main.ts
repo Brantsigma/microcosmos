@@ -5,7 +5,7 @@
 import { formatSimTime, timeOf } from '../core/clock.ts'
 
 import { openUniverse, runCatchUp, type OpenedUniverse } from '../simulation/session.ts'
-import { beingViews, mindView } from '../simulation/observer.ts'
+import { animalViews, beingViews, mindView } from '../simulation/observer.ts'
 import type { FromHost, ToHost } from './protocol.ts'
 
 const port = process.parentPort
@@ -41,7 +41,8 @@ function status(): void {
         cloudiness: sim.view.world.weather.cloudiness,
         temperature: sim.view.world.weather.temperature
       },
-      beings: beingViews(sim.view)
+      beings: beingViews(sim.view),
+      animals: animalViews(sim.view)
     }
   })
 }

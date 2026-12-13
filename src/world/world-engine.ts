@@ -3,6 +3,7 @@ import type { WorldSection } from '../core/state.ts'
 import { lightAt } from './daylight.ts'
 import { growPlantsOneHour, plantById, seedPlants } from './plants.ts'
 import { getTerrain } from './terrain.ts'
+import { seedAnimals } from './fauna.ts'
 import { initialWeather, newDay, temperatureAt, weatherHour } from './weather.ts'
 
 /** Estado inicial do mundo para uma semente. */
@@ -11,7 +12,10 @@ export function initialWorld(seed: string): WorldSection {
     environment: { light: 0, isDaylight: false },
     weather: initialWeather(),
     plants: seedPlants(seed, getTerrain(seed)),
-    harvestCursor: 0
+    harvestCursor: 0,
+    animals: seedAnimals(seed, getTerrain(seed)),
+    attacks: [],
+    nextAttackSeq: 1
   }
 }
 

@@ -6,6 +6,7 @@ import { ENGINE_VERSION } from '../core/version.ts'
 import { defaultEngines } from './engines.ts'
 import { initialWorld } from '../world/world-engine.ts'
 import { introduceEntities } from './population.ts'
+import { emptySocial } from '../social/types.ts'
 
 export interface GenesisOptions {
   name?: string
@@ -34,8 +35,9 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
     seqCursor: 1,
     rng: {},
     world: initialWorld(seed),
-    entities: { byId: {}, harvests: [], nextHarvestSeq: 1 },
-    minds: { byId: {} }
+    entities: { byId: {}, harvests: [], nextHarvestSeq: 1, attackCursor: 0 },
+    minds: { byId: {} },
+    social: emptySocial()
   }
 }
 
@@ -82,10 +84,20 @@ export function upgradeState(state: UniverseState): UniverseState {
   s.world.harvestCursor ??= 0
   s.entities.harvests ??= []
   s.entities.nextHarvestSeq ??= 1
+  s.world.animals ??= fresh.animals
+  s.world.attacks ??= []
+  s.world.nextAttackSeq ??= 1
+  s.entities.attackCursor ??= 0
   s.minds ??= { byId: {} }
+  s.social ??= emptySocial()
   for (const m of Object.values(s.minds.byId)) {
     m.retrieval ??= null
     m.activePlan ??= null
+    m.creatures ??= {}
+    m.others ??= {}
+    m.socialNeed ??= 0.5
+    m.lastGesture ??= -1e9
+    m.observedIntake ??= []
   }
   return s
 }

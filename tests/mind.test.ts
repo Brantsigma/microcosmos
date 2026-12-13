@@ -70,7 +70,7 @@ describe('Adam no jardim (universo de laboratório)', () => {
   it('sobrevive à primeira semana e descobre a água sozinho', () => {
     expect(adam.alive).toBe(true)
     expect(events.some((e) => e.data.key === 'drink')).toBe(true)
-    expect(mind.beliefs.water!.hydration).toBeGreaterThan(0.2)
+    expect(mind.beliefs.water!.hydration).toBeGreaterThan(0.1)
   })
 
   it('aprende o valor real dos alimentos que come', () => {

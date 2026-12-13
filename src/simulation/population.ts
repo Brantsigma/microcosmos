@@ -36,7 +36,7 @@ export const EVE: FirstEntitySpec = {
   spawn: 1
 }
 
-export const FIRST_ENTITIES: FirstEntitySpec[] = [ADAM]
+export const FIRST_ENTITIES: FirstEntitySpec[] = [ADAM, EVE]
 
 /** Coloca os habitantes que ainda não existem. Retorna os eventos de nascimento. */
 export function introduceEntities(state: UniverseState, specs: FirstEntitySpec[] = FIRST_ENTITIES): NewEvent[] {

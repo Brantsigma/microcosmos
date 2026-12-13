@@ -59,7 +59,35 @@ export interface Emotions {
   surprise: number
 }
 
-export type GoalKind = 'drink' | 'eat' | 'sleep' | 'rest' | 'explore' | 'investigate' | 'shelter' | 'go-home' | 'approach' | 'avoid' | 'idle'
+export type GoalKind = 'drink' | 'eat' | 'sleep' | 'rest' | 'explore' | 'investigate' | 'shelter' | 'go-home' | 'approach' | 'avoid' | 'communicate' | 'wander' | 'idle'
+
+/** O que se aprendeu sobre um tipo de criatura (pela aparência). */
+export interface CreatureBelief {
+  n: number
+  /** 0–1: quanto associa a dor/perigo. */
+  danger: number
+  lastTick: number
+  source: 'experience' | 'observation'
+  /** Onde foi vista pela última vez (para evitar a área mesmo sem vê-la). */
+  lastX?: number
+  lastY?: number
+}
+
+/** Modelo simples de outro habitante (teoria da mente mínima). */
+export interface OtherModel {
+  id: string
+  firstSeen: number
+  lastSeen: number
+  x: number
+  y: number
+  /** Última ação observada. */
+  action: string
+  /** O que parece querer, inferido da ação ("parece com fome"). */
+  inferred: string
+  sightings: number
+  /** Viu o outro parado, sem responder, sem respirar? */
+  stillSince: number | null
+}
 
 export interface Goal {
   kind: GoalKind
@@ -67,6 +95,8 @@ export interface Goal {
   y?: number
   plantId?: number
   targetEntity?: string
+  /** Para comunicar: o que apontar ("look:…", "water", "creature:…", "self:…", "alarm:…"). */
+  topic?: string
   since: number
   utility: number
   /** Fatores que mais pesaram (para o rastro de decisão). */
@@ -145,6 +175,14 @@ export interface Mind {
   retrieval: { plantId: number; tick: number; water?: [number, number] } | null
   /** Plano em execução (para medir o planejamento quando chega). */
   activePlan: { x: number; y: number; length: number; complete: boolean } | null
-  /** Vocabulário (G4): som → chave de significado e força da associação. */
-  lexicon: Record<string, Record<string, number>>
+  /** Criaturas conhecidas pela aparência ("creature:large|brown|quadruped"). */
+  creatures: Record<string, CreatureBelief>
+  /** Outros habitantes percebidos. */
+  others: Record<string, OtherModel>
+  /** Vontade de estar com outro: cresce sozinho, cai com a convivência (0–1). */
+  socialNeed: number
+  /** Último tick em que fez um gesto de comunicação. */
+  lastGesture: number
+  /** Coisas que viu o outro comer recentemente (para aprender observando). */
+  observedIntake: { tick: number; who: string; look: string }[]
 }

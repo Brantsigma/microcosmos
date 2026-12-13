@@ -25,6 +25,8 @@ export interface AppraisalInput {
   dark: boolean
   /** Estabilidade emocional do traço (0–1): quanto mais alta, mais rápido volta ao normal. */
   stability: number
+  /** Alguém próximo que não responde mais (0–1). */
+  loss?: number
 }
 
 export function appraise(e: Emotions, a: AppraisalInput): void {
@@ -32,7 +34,7 @@ export function appraise(e: Emotions, a: AppraisalInput): void {
   const toward = (v: number, target: number, rate: number) => v + (target - v) * rate
 
   e.joy = clamp(toward(e.joy, 0, decay) + a.relief * 0.6, 0, 1)
-  e.distress = clamp(toward(e.distress, a.needPressure * 0.6 + a.pain * 0.5 + a.nausea * 0.6, 0.05), 0, 1)
+  e.distress = clamp(toward(e.distress, a.needPressure * 0.6 + a.pain * 0.5 + a.nausea * 0.6 + (a.loss ?? 0) * 0.7, 0.05), 0, 1)
   e.fear = clamp(toward(e.fear, a.threat * 0.8 + (a.dark ? 0.05 : 0), decay) + a.threat * 0.1 + a.nausea * 0.02, 0, 1)
   e.surprise = clamp(toward(e.surprise, 0, 0.15) + a.predictionError * 0.7, 0, 1)
   e.interest = clamp(toward(e.interest, 0.3 * (1 - a.needPressure), decay) + a.novelty * 0.4 - e.fear * 0.02, 0, 1)

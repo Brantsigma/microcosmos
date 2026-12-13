@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { BeingView } from '../../sim-host/protocol.ts'
+import type { AnimalView, BeingView } from '../../sim-host/protocol.ts'
 import { ACTION_LABEL } from '../../simulation/observer.ts'
 import { idx, SIZE, type Terrain } from '../../world/terrain.ts'
 
@@ -46,6 +46,9 @@ class Figure {
   private targetFacing = 0
   private walkPhase = 0
   private t = 0
+  private saidTick = -1
+  /** Tempo real (s) restante para mostrar o balão e o gesto. */
+  private speech = 0
   view: BeingView
 
   constructor(view: BeingView, labels: HTMLElement, onClick: () => void) {
@@ -111,6 +114,10 @@ class Figure {
   }
 
   update(view: BeingView): void {
+    if (view.said && view.said.tick !== this.saidTick) {
+      this.saidTick = view.said.tick
+      this.speech = 3
+    }
     this.view = view
     this.goal.set(view.x, view.y)
     this.targetFacing = view.facing
@@ -122,6 +129,7 @@ class Figure {
   /** Avança a animação. Retorna a posição 3D da cabeça (para o rótulo). */
   animate(dt: number, terrain: Terrain): THREE.Vector3 {
     this.t += dt
+    this.speech = Math.max(0, this.speech - dt)
     const before = this.shown.clone()
     const d = this.shown.distanceTo(this.goal)
     if (d > 14) this.shown.copy(this.goal)
@@ -162,6 +170,12 @@ class Figure {
       armL = -legSwing * 0.8
       armR = legSwing * 0.8
       this.pose.position.y = Math.abs(Math.cos(this.walkPhase)) * 0.025 * S
+    } else if (this.speech > 1.2) {
+      // Gesto: aponta (ou toca o peito) enquanto emite o som.
+      const self = v.said?.meaning === v.name
+      armR = self ? -1.2 : -1.45
+      this.armR.rotation.z = self ? 0.9 : 0
+      this.torso.rotation.x = -0.05
     } else if (v.action === 'eat') {
       armR = -1.9 + Math.sin(this.t * 7) * 0.35
       this.torso.rotation.x = 0.12
@@ -187,6 +201,8 @@ class Figure {
     }
     this.armL.rotation.x = armL
     this.armR.rotation.x = armR
+    if (this.speech <= 1.2) this.armR.rotation.z = 0
+    if (v.hurt && v.alive && !v.asleep) this.torso.rotation.x += 0.25
 
     const headUp = (v.asleep || !v.alive ? 0.35 : 1.0) * S + 0.4
     return new THREE.Vector3(this.shown.x, h + headUp, this.shown.y)
@@ -194,8 +210,9 @@ class Figure {
 
   setLabel(selected: boolean): void {
     const v = this.view
-    const state = !v.alive ? 'morto' : v.asleep ? 'dormindo' : ACTION_LABEL[v.action]
-    const html = `<b>${v.name}</b><span>${state}</span>`
+    const state = !v.alive ? 'sem vida' : v.asleep ? 'dormindo' : ACTION_LABEL[v.action]
+    const bubble = this.speech > 0 && v.said ? `<i class="speech${v.said.understood ? ' ok' : ''}">“${v.said.word}”<small>${v.said.meaning}?</small></i>` : ''
+    const html = `${bubble}<b>${v.name}</b><span>${state}</span>`
     if (this.label.innerHTML !== html) this.label.innerHTML = html
     this.label.classList.toggle('selected', selected)
     this.label.classList.toggle('dead', !v.alive)
@@ -313,6 +330,159 @@ export class BeingsLayer {
 
   dispose(): void {
     for (const f of this.figures.values()) f.dispose()
+    this.labels.remove()
+  }
+}
+
+// ───────────────────────── animais ─────────────────────────
+
+class Beast {
+  readonly root = new THREE.Group()
+  private readonly body = new THREE.Group()
+  private readonly legs: THREE.Mesh[] = []
+  private readonly head: THREE.Mesh
+  readonly shown = new THREE.Vector2()
+  private readonly goal = new THREE.Vector2()
+  private facing = 0
+  private phase = 0
+  private t = 0
+  view: AnimalView
+  readonly label: HTMLDivElement
+
+  constructor(view: AnimalView, labels: HTMLElement) {
+    this.view = view
+    const big = view.species === 'A2'
+    const fur = mat(big ? 0x4a3323 : 0x8d857a)
+    const dark = mat(big ? 0x2e2018 : 0x6e675e)
+    const s = big ? 1.5 : 0.55
+    const torso = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), fur)
+    torso.scale.set(big ? 0.62 : 0.5, big ? 0.48 : 0.42, big ? 1 : 0.85)
+    torso.position.y = big ? 0.62 : 0.32
+    torso.castShadow = true
+    this.head = new THREE.Mesh(new THREE.IcosahedronGeometry(big ? 0.27 : 0.17, 0), fur)
+    this.head.position.set(0, big ? 0.78 : 0.46, big ? 0.55 : 0.4)
+    this.head.castShadow = true
+    this.body.add(torso, this.head)
+    if (big) {
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.22), dark)
+      snout.position.set(0, -0.05, 0.25)
+      this.head.add(snout)
+      for (const [x, z] of [[-0.2, 0.32], [0.2, 0.32], [-0.2, -0.32], [0.2, -0.32]] as const) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.45, 5).translate(0, -0.22, 0), dark)
+        leg.position.set(x, 0.45, z)
+        leg.castShadow = true
+        this.legs.push(leg)
+        this.body.add(leg)
+      }
+    } else {
+      for (const x of [-0.06, 0.06]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.2, 4), dark)
+        ear.position.set(x, 0.14, -0.02)
+        ear.rotation.x = -0.3
+        this.head.add(ear)
+      }
+    }
+    this.body.scale.setScalar(s / (big ? 1.5 : 0.55))
+    this.root.add(this.body)
+    this.shown.set(view.x, view.y)
+    this.goal.set(view.x, view.y)
+    this.facing = view.facing
+    this.label = document.createElement('div')
+    this.label.className = 'animal-label'
+    labels.appendChild(this.label)
+  }
+
+  update(v: AnimalView): void {
+    this.view = v
+    this.goal.set(v.x, v.y)
+  }
+
+  animate(dt: number, terrain: Terrain): THREE.Vector3 {
+    this.t += dt
+    const before = this.shown.clone()
+    if (this.shown.distanceTo(this.goal) > 14) this.shown.copy(this.goal)
+    else this.shown.lerp(this.goal, Math.min(1, dt * 5))
+    const step = before.distanceTo(this.shown)
+    if (step > 1e-3) {
+      const target = Math.atan2(this.shown.y - before.y, this.shown.x - before.x)
+      let diff = target - this.facing
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+      this.facing += diff * Math.min(1, dt * 8)
+    }
+    const h = heightAt(terrain, this.shown.x, this.shown.y) * HEIGHT_SCALE
+    this.root.position.set(this.shown.x, h, this.shown.y)
+    this.root.rotation.y = Math.PI / 2 - this.facing
+    this.phase += step * 10
+    const v = this.view
+    this.body.rotation.set(0, 0, 0)
+    this.body.position.y = 0
+    this.legs.forEach((l, i) => (l.rotation.x = Math.sin(this.phase + (i % 2) * Math.PI) * Math.min(0.6, step * 20)))
+    if (v.state === 'rest') {
+      this.body.position.y = -0.2
+      this.body.rotation.z = 0.15
+    } else if (v.state === 'threat') {
+      this.body.rotation.x = -0.25 + Math.sin(this.t * 14) * 0.04
+    } else if (v.state === 'attack') {
+      this.body.rotation.x = 0.2
+    } else if (v.state === 'graze') {
+      this.head.rotation.x = 0.5 + Math.sin(this.t * 3) * 0.1
+    } else {
+      this.head.rotation.x = 0
+      if (v.species === 'A1' && step < 1e-3) this.body.position.y = Math.abs(Math.sin(this.t * 2)) * 0.01
+    }
+    return new THREE.Vector3(this.shown.x, h + (v.species === 'A2' ? 1.5 : 0.7), this.shown.y)
+  }
+
+  dispose(): void {
+    this.label.remove()
+    this.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose()
+        ;(o.material as THREE.Material).dispose()
+      }
+    })
+  }
+}
+
+export class AnimalsLayer {
+  readonly group = new THREE.Group()
+  private readonly beasts = new Map<number, Beast>()
+  private readonly labels: HTMLDivElement
+  private readonly terrain: Terrain
+
+  constructor(host: HTMLElement, terrain: Terrain) {
+    this.terrain = terrain
+    this.labels = document.createElement('div')
+    this.labels.className = 'being-labels'
+    host.appendChild(this.labels)
+  }
+
+  set(views: AnimalView[]): void {
+    for (const v of views) {
+      let b = this.beasts.get(v.id)
+      if (!b) {
+        b = new Beast(v, this.labels)
+        this.beasts.set(v.id, b)
+        this.group.add(b.root)
+      }
+      b.update(v)
+    }
+  }
+
+  animate(dt: number, camera: THREE.Camera, width: number, height: number): void {
+    for (const b of this.beasts.values()) {
+      const top = b.animate(dt, this.terrain)
+      const alert = b.view.state === 'threat' ? 'rosna' : b.view.state === 'attack' ? 'ataca' : ''
+      b.label.style.display = alert ? '' : 'none'
+      if (!alert) continue
+      if (b.label.textContent !== alert) b.label.textContent = alert
+      const p = top.project(camera)
+      b.label.style.transform = `translate(${((p.x + 1) / 2) * width}px, ${((1 - p.y) / 2) * height}px) translate(-50%, -100%)`
+    }
+  }
+
+  dispose(): void {
+    for (const b of this.beasts.values()) b.dispose()
     this.labels.remove()
   }
 }

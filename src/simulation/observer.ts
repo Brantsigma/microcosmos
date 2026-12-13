@@ -7,6 +7,9 @@ import type { ActionKind, Entity, Traits } from '../entities/types.ts'
 import { nauseaOf } from '../entities/body.ts'
 import { SPECIES } from '../world/plants.ts'
 import { SIZE } from '../world/terrain.ts'
+import type { AnimalSpecies, AnimalState } from '../world/fauna.ts'
+import { meaningLabel, meaningOf, sharedWords } from '../social/social-engine.ts'
+import { labelOf } from '../cognition/cognitive-engine.ts'
 
 /**
  * Visões do OBSERVATÓRIO. O criador vê tudo, mas com vocabulário de
@@ -28,6 +31,30 @@ export interface BeingView {
   goal: GoalKind | null
   /** Rótulo do que exibe ("calma", "medo"…). */
   mood: string
+  /** Último som emitido (para o balão no jardim). */
+  said: { word: string; meaning: string; tick: number; understood: boolean } | null
+  /** Ferido recentemente (dor alta), para a postura. */
+  hurt: boolean
+}
+
+export interface AnimalView {
+  id: number
+  species: AnimalSpecies
+  x: number
+  y: number
+  facing: number
+  state: AnimalState
+}
+
+export interface SocialView {
+  socialNeed: number
+  creatures: { look: string; label: string; n: number; danger: number; source: string }[]
+  others: { id: string; name: string; inferred: string; lastSeen: number; sightings: number; still: boolean }[]
+  relations: { id: string; name: string; familiarity: number; trust: number; affection: number; encounters: number; exchanges: number; understood: number }[]
+  /** Vocabulário: cada som e o que significa para este habitante. */
+  lexicon: { word: string; meaning: string; label: string; strength: number; shared: boolean }[]
+  /** Trocas recentes envolvendo este habitante. */
+  recent: { tick: number; speaker: string; hearer: string; word: string; label: string; attended: boolean; success: boolean }[]
 }
 
 export interface BeliefView {
@@ -65,6 +92,7 @@ export interface MindView {
   history: DailyRecord[]
   /** Mapa mental (bitmap de células vistas), para a sobreposição no jardim. */
   seen: number[]
+  social: SocialView
 }
 
 export const GOAL_LABEL: Record<GoalKind, string> = {
@@ -78,6 +106,8 @@ export const GOAL_LABEL: Record<GoalKind, string> = {
   'go-home': 'voltar ao lugar de sempre',
   approach: 'aproximar-se',
   avoid: 'afastar-se',
+  communicate: 'comunicar-se',
+  wander: 'passear',
   idle: 'ficar parado'
 }
 
@@ -137,9 +167,29 @@ function beliefView(key: string, b: DeepReadonly<Mind['beliefs'][string]>): Beli
   return { ...base, label: FEATURE_LABEL[key] ?? key, scope: 'característica', truth: null }
 }
 
+export function animalViews(state: DeepReadonly<UniverseState>): AnimalView[] {
+  return state.world.animals.map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, facing: a.facing, state: a.state }))
+}
+
+function namesOf(state: DeepReadonly<UniverseState>): Record<string, string> {
+  const names: Record<string, string> = {}
+  for (const e of Object.values(state.entities.byId)) names[e.id] = e.name
+  return names
+}
+
 export function beingViews(state: DeepReadonly<UniverseState>): BeingView[] {
+  const names = namesOf(state)
   return Object.values(state.entities.byId).map((e) => {
     const m = state.minds.byId[e.id]
+    let said: BeingView['said'] = null
+    for (let i = state.social.log.length - 1; i >= 0; i--) {
+      const u = state.social.log[i]!
+      if (state.tick - u.tick > 30) break
+      if (u.speaker === e.id) {
+        said = { word: u.word, meaning: meaningLabel(u.topic, names), tick: u.tick, understood: u.success }
+        break
+      }
+    }
     return {
       id: e.id,
       name: e.name,
@@ -151,9 +201,39 @@ export function beingViews(state: DeepReadonly<UniverseState>): BeingView[] {
       asleep: e.asleep,
       alive: e.alive,
       goal: m?.goal?.kind ?? null,
-      mood: m ? dominantEmotion(m.emotions).name : 'calma'
+      mood: m ? dominantEmotion(m.emotions).name : 'calma',
+      said,
+      hurt: e.body.pain > 0.45
     }
   })
+}
+
+function socialView(state: DeepReadonly<UniverseState>, id: string, m: DeepReadonly<Mind>): SocialView {
+  const names = namesOf(state)
+  const soc = state.social
+  const lex = soc.lexicons[id] ?? {}
+  const shared = new Set<string>()
+  for (const other of Object.keys(names)) if (other !== id) for (const w of sharedWords(soc, id, other)) shared.add(w.word)
+  const lexicon = Object.keys(lex)
+    .map((word) => {
+      const meaning = meaningOf(lex, word) ?? ''
+      return { word, meaning, label: meaningLabel(meaning, names), strength: lex[word]![meaning] ?? 0, shared: shared.has(word) }
+    })
+    .filter((w) => w.meaning)
+    .sort((a, b) => Number(b.shared) - Number(a.shared) || b.strength - a.strength)
+    .slice(0, 24)
+  return {
+    socialNeed: m.socialNeed,
+    creatures: Object.entries(m.creatures).map(([look, c]) => ({ look, label: labelOf(look), n: c.n, danger: c.danger, source: c.source })),
+    others: Object.values(m.others).map((o) => ({ id: o.id, name: names[o.id] ?? o.id, inferred: o.inferred, lastSeen: o.lastSeen, sightings: o.sightings, still: o.stillSince !== null })),
+    relations: Object.entries(soc.relations[id] ?? {}).map(([oid, r]) => ({ id: oid, name: names[oid] ?? oid, familiarity: r.familiarity, trust: r.trust, affection: r.affection, encounters: r.encounters, exchanges: r.exchanges, understood: r.understood })),
+    lexicon,
+    recent: soc.log
+      .filter((u) => u.speaker === id || u.hearer === id)
+      .slice(-8)
+      .reverse()
+      .map((u) => ({ tick: u.tick, speaker: names[u.speaker] ?? u.speaker, hearer: names[u.hearer] ?? u.hearer, word: u.word, label: meaningLabel(u.topic, names), attended: u.attended, success: u.success }))
+  }
 }
 
 export function mindView(state: DeepReadonly<UniverseState>, id: string): MindView | null {
@@ -203,6 +283,7 @@ export function mindView(state: DeepReadonly<UniverseState>, id: string): MindVi
       home: m.home === null ? null : blockCenter(m.home)
     },
     history: m.history.slice(-30).map((h) => ({ ...h, capacities: { ...h.capacities }, goals: { ...h.goals } })),
-    seen: [...m.seen]
+    seen: [...m.seen],
+    social: socialView(state, id, m)
   }
 }

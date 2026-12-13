@@ -1,8 +1,10 @@
 import type { Engine } from '../core/simulation.ts'
+import type { NewEvent } from '../core/events.ts'
 import { plantById, SPECIES } from '../world/plants.ts'
 import { getTerrain, idx, isWater, moveCost } from '../world/terrain.ts'
 import { bodyTick, newBody } from './body.ts'
-import { feltTemperature, perceive } from './perception.ts'
+import { creatureLook, feltTemperature, perceive } from './perception.ts'
+import { ANIMALS } from '../world/fauna.ts'
 import type { Entity, Intention, Traits } from './types.ts'
 
 export function newEntity(id: string, name: string, traits: Traits, x: number, y: number, tick: number, speed: number): Entity {
@@ -26,6 +28,15 @@ export function newEntity(id: string, name: string, traits: Traits, x: number, y
   }
 }
 
+function kill(e: Entity, cause: string, tick: number, emit: (ev: NewEvent) => unknown): void {
+  e.alive = false
+  e.asleep = false
+  e.diedTick = tick
+  e.causeOfDeath = cause
+  e.percepts = undefined
+  emit({ type: 'entity.died', actor: `entity:${e.id}`, relevance: 1, summary: `${e.name} morreu (${cause})`, data: { cause, x: e.x, y: e.y } })
+}
+
 /**
  * ENTITY ENGINE · fase 1 (antes da mente): corpo, morte, despertar e percepção.
  */
@@ -35,29 +46,47 @@ export const entityBodyEngine: Engine<'entities'> = {
   owns: ['entities'],
   update({ tick, read, own, emit }) {
     const t = getTerrain(read.meta.seed)
+    // Ataques de animais registrados pelo mundo no tick anterior.
+    const wounded = new Set<string>()
+    for (const a of read.world.attacks) {
+      if (a.seq <= own.entities.attackCursor) continue
+      own.entities.attackCursor = a.seq
+      const e = own.entities.byId[a.target]
+      if (!e || !e.alive) continue
+      e.body.health = Math.max(0, e.body.health - a.damage)
+      e.body.pain = Math.max(e.body.pain, 0.85)
+      if (e.body.health <= 0) {
+        kill(e, 'ferimentos', tick, emit)
+        continue
+      }
+      if (e.asleep) {
+        e.asleep = false
+        e.outcomes.push({ kind: 'woke', tick })
+      }
+      e.busy = 0
+      const animal = read.world.animals.find((x) => x.id === a.animalId)
+      e.outcomes.push({ kind: 'attacked', tick, animalId: a.animalId, look: creatureLook(ANIMALS[a.species].features), damage: a.damage, x: animal?.x ?? e.x, y: animal?.y ?? e.y })
+      wounded.add(e.id)
+    }
     for (const e of Object.values(own.entities.byId)) {
       if (!e.alive) continue
       const felt = feltTemperature(e, read, t)
-      const { source } = bodyTick(e.body, {
+      const { source: bodySource } = bodyTick(e.body, {
         moving: e.action.action === 'move',
         asleep: e.asleep,
         feltTemperature: felt,
         raining: read.world.weather.raining ? read.world.weather.rainIntensity : 0,
         inWater: isWater(t.biome[idx(e.x, e.y)]!)
       })
+      const source = wounded.has(e.id) ? 'ferimentos' : bodySource
       if (e.body.health <= 0) {
-        e.alive = false
-        e.asleep = false
-        e.diedTick = tick
-        e.causeOfDeath = source ?? 'desconhecida'
-        e.percepts = undefined
-        emit({ type: 'entity.died', actor: `entity:${e.id}`, relevance: 1, summary: `${e.name} morreu (${e.causeOfDeath})`, data: { cause: e.causeOfDeath, x: e.x, y: e.y } })
+        kill(e, source ?? 'desconhecida', tick, emit)
         continue
       }
       if (!e.asleep && e.body.energy <= 0.02) {
         // Exaustão: o corpo apaga, queira a mente ou não.
         e.asleep = true
-        emit({ type: 'entity.collapsed', actor: `entity:${e.id}`, relevance: 0.6, summary: `${e.name} desmaia de exaustão`, data: { x: e.x, y: e.y } })
+        emit({ type: 'entity.collapsed', actor: `entity:${e.id}`, relevance: 0.6, summary: `${e.name} perde os sentidos de exaustão`, data: { x: e.x, y: e.y } })
       } else if (e.asleep) {
         const light = read.world.environment.light
         const b = e.body
@@ -176,6 +205,15 @@ export const entityActionEngine: Engine<'entities'> = {
           e.busy = 1
           if (intent.x !== undefined && intent.y !== undefined) e.facing = Math.atan2(intent.y - e.y, intent.x - e.x)
           break
+        case 'gesture':
+        case 'vocalize': {
+          // Gesto e som são visíveis a quem estiver perto; o SOCIAL ENGINE
+          // decide o que o outro entende.
+          const other = intent.targetEntity ? ents.byId[intent.targetEntity] : undefined
+          if (intent.x !== undefined && intent.y !== undefined && (intent.x !== e.x || intent.y !== e.y)) e.facing = Math.atan2(intent.y - e.y, intent.x - e.x)
+          else if (other) e.facing = Math.atan2(other.y - e.y, other.x - e.x)
+          break
+        }
         default:
           break
       }

@@ -3,14 +3,14 @@ import type { SimEvent } from '../core/events.ts'
 import type { UniverseKind } from '../core/state.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
 import type { SpeciesId } from '../world/plants.ts'
-import type { BeingView, MindView } from '../simulation/observer.ts'
+import type { AnimalView, BeingView, MindView } from '../simulation/observer.ts'
 
 /**
  * Mensagens entre o processo de simulação e o Observatório.
  * O Observatório só lê e envia comandos; nunca toca no estado diretamente.
  */
 
-export type { BeingView, MindView }
+export type { AnimalView, BeingView, MindView }
 
 export type ToHost =
   | { type: 'open'; path: string }
@@ -51,6 +51,7 @@ export interface Status {
   isDaylight: boolean
   weather: WeatherView
   beings: BeingView[]
+  animals: AnimalView[]
 }
 
 export type FromHost =

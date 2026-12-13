@@ -11,10 +11,16 @@ import { initialCapacities, memoryCapacity, practice } from './capacities.ts'
 import { blockOf, decide } from './decide.ts'
 import { emptySeen, markCircle } from './seen.ts'
 import type { CapacityName, Mind } from './types.ts'
+import { learnFromAttack, socialPerception, type SocialMindContext } from './social-mind.ts'
+import { ANIMALS } from '../world/fauna.ts'
+import { creatureLook } from '../entities/perception.ts'
 
 /** Rótulo do observador para uma aparência (só para a crônica; a mente não usa). */
-const LABEL_BY_LOOK = new Map(Object.values(SPECIES).map((s) => [lookKey(s.features), s.observerLabel]))
-const labelOf = (look: string) => LABEL_BY_LOOK.get(look.replace(/^look:/, '')) ?? look
+const LABEL_BY_LOOK = new Map<string, string>([
+  ...Object.values(SPECIES).map((s) => [lookKey(s.features), s.observerLabel] as [string, string]),
+  ...Object.values(ANIMALS).map((a) => [creatureLook(a.features), a.observerLabel] as [string, string])
+])
+export const labelOf = (look: string): string => LABEL_BY_LOOK.get(look.replace(/^look:/, '')) ?? (look === 'water' ? 'água' : look)
 
 export function newMind(id: string, traits: Traits): Mind {
   return {
@@ -41,7 +47,11 @@ export function newMind(id: string, traits: Traits): Mind {
     exploreGain: 0,
     retrieval: null,
     activePlan: null,
-    lexicon: {}
+    creatures: {},
+    others: {},
+    socialNeed: 0.5,
+    lastGesture: -1e9,
+    observedIntake: []
   }
 }
 
@@ -63,6 +73,8 @@ export const cognitiveEngine: Engine<'minds'> = {
   owns: ['minds'],
   update({ tick, time, read, own, emit, rng }) {
     const t = getTerrain(read.meta.seed)
+    const names: Record<string, string> = {}
+    for (const x of Object.values(read.entities.byId)) names[x.id] = x.name
     for (const e of Object.values(read.entities.byId)) {
       const m = own.minds.byId[e.id]
       if (!m || !e.alive || !e.percepts) continue
@@ -85,8 +97,23 @@ export const cognitiveEngine: Engine<'minds'> = {
         }
       }
       const valueAt = (x: number, y: number, v: number) => {
+        if (x < 0 || y < 0 || x >= 128 || y >= 128) return
         const b = blockOf(x, y)
         m.placeValue[b] = (m.placeValue[b] ?? 0) + v
+      }
+      const sctx: SocialMindContext = {
+        tick,
+        e: e as DeepReadonly<Entity>,
+        p,
+        social: read.social,
+        names,
+        first,
+        improve,
+        remember: (kind, valence, arousal, note, nov, x = e.x, y = e.y) => {
+          remember(m, { tick, kind, x, y, valence, arousal, note, novelty: nov }, memCap)
+        },
+        valueAt,
+        labelOf
       }
 
       // 1. Mapa mental.
@@ -149,9 +176,13 @@ export const cognitiveEngine: Engine<'minds'> = {
       let relief = 0
       let predictionError = 0
       for (const o of e.outcomes) {
-        if (o.kind === 'ate') {
+        if (o.kind === 'attacked') {
+          learnFromAttack(m, o, sctx)
+          predictionError += 1
+        } else if (o.kind === 'ate') {
           const look = lookKey(o.features)
           const pred = predict(m, o.features)
+          const learnedByWatching = m.beliefs[`look:${look}`]?.source === 'observation'
           const nutrition = o.satiety
           const hydration = o.quench
           learnFromEating(m, o.features, tick, nutrition, hydration, lr)
@@ -164,6 +195,12 @@ export const cognitiveEngine: Engine<'minds'> = {
             remember(m, { tick, kind: 'first-taste', x: e.x, y: e.y, valence: nutrition > 0.03 ? 0.5 : 0, arousal: 0.5, note: `provou ${labelOf(look)}`, novelty: 1 }, memCap)
           }
           m.places[o.plantId] && (m.places[o.plantId]!.visits++)
+          if (learnedByWatching && nutrition > 0.02 && SPECIES[o.species].hidden.toxicity < 0.1) {
+            // Comeu algo que só conhecia por ter visto o outro comer, e deu certo.
+            improve('socialLearning', 1)
+            const teacher = Object.keys(m.others).map((id) => names[id]).filter(Boolean).join(' e ') || 'outro'
+            first('imitation', `Primeira imitação bem-sucedida: ${name} come ${labelOf(look)} depois de ver ${teacher} comer`, 1, { look })
+          }
         } else if (o.kind === 'ate-nothing') {
           const place = m.places[o.plantId]
           if (place) place.fruits = 0
@@ -187,6 +224,11 @@ export const cognitiveEngine: Engine<'minds'> = {
           valueAt(e.x, e.y, e.body.cold < 0.3 ? 0.4 : -0.3)
         }
       }
+
+      // 3b. Os outros e as criaturas.
+      const sa = socialPerception(m, sctx)
+      novelty += sa.novelty
+      predictionError += sa.surprise
 
       // 4. Mal-estar: aversão aprendida.
       const nausea = p.feel.nausea
@@ -219,11 +261,12 @@ export const cognitiveEngine: Engine<'minds'> = {
         novelty: Math.min(1, novelty),
         relief: Math.min(1, relief),
         predictionError: Math.min(1, predictionError),
-        threat: Math.max(nausea * 0.5, e.body.health < 0.4 ? 0.6 : 0),
+        threat: Math.min(1, Math.max(nausea * 0.5, e.body.health < 0.4 ? 0.6 : 0) + sa.threat),
+        loss: Math.min(1, sa.distress),
         dark: p.dark,
         stability: 0.5
       })
-      if (e.body.health < 0.3) first('near-death', `${name} está muito fraco (saúde ${(e.body.health * 100).toFixed(0)}%)`, 0.9)
+      if (e.body.health < 0.3) first('near-death', `${name} está com a saúde muito baixa (${(e.body.health * 100).toFixed(0)}%)`, 0.9)
 
       // 7. Memória: decaimento e consolidação no sono.
       if (time.minute === 0) {
@@ -234,7 +277,11 @@ export const cognitiveEngine: Engine<'minds'> = {
         }
       }
 
-      // 8. Lar: um lugar que ficou associado a boas experiências.
+      // 8. Lar: um lugar que ficou associado a boas experiências (e que pode deixar de ser).
+      if (m.home !== null && (m.placeValue[m.home] ?? 0) < -0.5) {
+        m.home = null
+        emit({ type: 'mind.home_lost', actor: `entity:${e.id}`, relevance: 0.8, summary: `${name} deixa de dormir no lugar de sempre`, data: {} })
+      }
       if (e.asleep && m.home === null) {
         let best = -1
         let bestV = 2.5
@@ -286,6 +333,7 @@ export const cognitiveEngine: Engine<'minds'> = {
           p,
           t,
           rng: rng(`${e.id}:decision`),
+          relations: read.social.relations[e.id] ?? {},
           onRefuse: (look) => {
             if (first(`refuse:${look}`, `${name} evita ${labelOf(look)}, mesmo com fome`, 0.8, { look })) {
               remember(m, { tick, kind: 'avoidance', x: e.x, y: e.y, valence: -0.3, arousal: 0.4, note: `evitou ${labelOf(look)}`, novelty: 0.6 }, memCap)
@@ -321,6 +369,13 @@ export const cognitiveEngine: Engine<'minds'> = {
           }
         }
         if (d.goal.kind === 'sleep' && previous?.kind !== 'sleep') first('sleep', `${name} dorme pela primeira vez`, 0.6)
+        if (d.goal.kind === 'communicate') {
+          m.lastGesture = tick
+          m.socialNeed = Math.max(0, m.socialNeed - 0.04)
+        }
+        if (d.goal.kind === 'avoid' && previous?.kind !== 'avoid' && d.goal.targetEntity?.startsWith('animal:')) {
+          first('avoid-creature', `${name} recua diante de um animal grande`, 0.7)
+        }
         m.goal = d.goal
         m.intention = d.intention
       }

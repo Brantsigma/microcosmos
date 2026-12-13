@@ -2,6 +2,7 @@ import type { DeepReadonly, UniverseState } from '../core/state.ts'
 import { plantAtCell, SPECIES } from '../world/plants.ts'
 import { altitudeTempOffset, Biome, idx, inBounds, isWater, SIZE, type Terrain } from '../world/terrain.ts'
 import { nauseaOf } from './body.ts'
+import { ANIMALS, type AnimalFeatures } from '../world/fauna.ts'
 import type { Entity, PerceivedAgent, PerceivedPlant, Percepts } from './types.ts'
 
 /** Raio de visão em células: luz, floresta e altitude contam. */
@@ -64,11 +65,49 @@ export function perceive(e: DeepReadonly<Entity>, state: DeepReadonly<UniverseSt
   water.sort((a, b) => a[2] - b[2])
 
   const agents: PerceivedAgent[] = []
-  for (const other of Object.values(state.entities.byId)) {
-    if (other.id === e.id || !other.alive) continue
-    const d = Math.hypot(other.x - e.x, other.y - e.y)
-    if (d <= Math.max(r, e.asleep ? 0 : 2)) {
-      agents.push({ id: other.id, x: other.x, y: other.y, distance: d, kind: 'humanoid', action: other.action.action, plantId: other.action.plantId, signal: other.action.signal })
+  if (!e.asleep) {
+    for (const other of Object.values(state.entities.byId)) {
+      if (other.id === e.id) continue
+      const d = Math.hypot(other.x - e.x, other.y - e.y)
+      if (d > Math.max(r, 2)) continue
+      agents.push({
+        id: other.id,
+        x: other.x,
+        y: other.y,
+        distance: d,
+        kind: 'humanoid',
+        look: 'humanoid',
+        action: other.alive ? other.action.action : 'idle',
+        plantId: other.action.plantId,
+        signal: other.alive ? other.action.signal : undefined,
+        targetEntity: other.action.targetEntity,
+        alive: other.alive,
+        asleep: other.asleep,
+        // Sinais visíveis de perto: andar encurvado, ferida.
+        looksSick: other.alive && d <= 8 && nauseaOf(other.body as never) > 0.3,
+        looksHurt: other.alive && d <= 8 && other.body.pain > 0.45
+      })
+    }
+    for (const a of state.world.animals) {
+      const d = Math.hypot(a.x - e.x, a.y - e.y)
+      // Animais pequenos só são notados de mais perto.
+      const range = a.species === 'A1' ? Math.min(r, 10) : r
+      if (d > range) continue
+      agents.push({
+        id: `animal:${a.id}`,
+        x: a.x,
+        y: a.y,
+        distance: d,
+        kind: 'animal',
+        look: creatureLook(ANIMALS[a.species].features),
+        action: a.state === 'rest' ? 'sleep' : a.state,
+        signal: a.state === 'threat' ? 'growl' : undefined,
+        targetEntity: a.target ?? undefined,
+        alive: true,
+        asleep: a.state === 'rest',
+        looksSick: false,
+        looksHurt: false
+      })
     }
   }
 
@@ -95,3 +134,5 @@ export function perceive(e: DeepReadonly<Entity>, state: DeepReadonly<UniverseSt
     biome: t.biome[idx(e.x, e.y)]!
   }
 }
+
+export const creatureLook = (f: AnimalFeatures): string => `creature:${f.size}|${f.color}|${f.body}`

@@ -7,6 +7,8 @@ import { explorationSamples, placeTrust, planningBudget } from './capacities.ts'
 import { planPath } from './pathfinding.ts'
 import { isSeen, unseenAround } from './seen.ts'
 import type { Goal, GoalKind, Mind } from './types.ts'
+import type { Relation } from '../social/types.ts'
+import { socialCandidates } from './social-decide.ts'
 
 /**
  * Decisão local por utilidade (ARCHITECTURE §5.1). Nenhum LLM.
@@ -26,6 +28,8 @@ export interface DecideContext {
   rng: Rng
   /** Chamado quando o habitante deixa de comer algo por causa de uma crença ruim. */
   onRefuse?: (look: string, plantId: number) => void
+  /** Como este habitante vê os outros (SOCIAL ENGINE). */
+  relations?: DeepReadonly<Record<string, Relation>>
 }
 
 export interface Decision {
@@ -113,7 +117,8 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
 
   // ── Dormir, descansar, abrigar-se ──
   const dark = p.dark
-  const sleepU = dark ? 0.3 + tired * 0.9 : tired > 0.75 ? tired ** 2 * 1.3 : 0
+  // Com medo não se dorme (a menos que o corpo não aguente mais).
+  const sleepU = (dark ? 0.3 + tired * 0.9 : tired > 0.75 ? tired ** 2 * 1.3 : 0) * (1 - em.fear * 0.75 * (1 - tired ** 4))
   if (sleepU > 0) {
     const home = m.home
     if (dark && home !== null) {
@@ -121,7 +126,21 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
       const dh = dist(e.x, e.y, hx, hy)
       if (dh > 4 && dh < 50) add('go-home', sleepU + 0.05, [['escuro', 1], ['cansaço', tired], ['lugar preferido', home]], { x: hx, y: hy })
     }
-    add('sleep', sleepU, [['escuro', dark ? 1 : 0], ['cansaço', tired]])
+    // Um lugar associado a dor não serve para dormir: procura outro já conhecido.
+    const hereValue = m.placeValue[blockOf(e.x, e.y)] ?? 0
+    if (hereValue < -1) {
+      let best: [number, number] | null = null
+      let bestV = 0.5
+      for (const [b, v] of Object.entries(m.placeValue)) {
+        const c = blockCenter(Number(b))
+        if (v > bestV && dist(e.x, e.y, c[0], c[1]) < 50) {
+          bestV = v
+          best = c
+        }
+      }
+      if (best) add('go-home', sleepU + 0.25, [['lugar associado a dor', -hereValue], ['cansaço', tired]], { x: best[0], y: best[1] })
+    }
+    add('sleep', hereValue < -1 ? sleepU * 0.5 : sleepU, [['escuro', dark ? 1 : 0], ['cansaço', tired]])
   }
   const forestW = m.nightWarmth[Biome.Forest]
   const openW = m.nightWarmth[Biome.Grass]
@@ -157,17 +176,35 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
     }
   }
 
+  socialCandidates(m, { tick, e, p, t, rng, relations: ctx.relations ?? {} }, add)
+
+  // Passear: sem nada urgente, andar um pouco por lugares conhecidos.
+  if (!dark && needMax < 0.3 && tired < 0.5 && rng.chance(0.5)) {
+    const ang = rng.range(0, Math.PI * 2)
+    const r = rng.range(3, 10)
+    const x = Math.round(e.x + Math.cos(ang) * r)
+    const y = Math.round(e.y + Math.sin(ang) * r)
+    if (inBounds(x, y) && isSeen(m.seen, idx(x, y)) && !isWater(t.biome[idx(x, y)]!)) {
+      const keep = m.goal?.kind === 'wander' && m.goal.x !== undefined ? m.goal : null
+      const tx = keep && dist(e.x, e.y, keep.x!, keep.y!) > 1 ? keep.x! : x
+      const ty = keep && dist(e.x, e.y, keep.x!, keep.y!) > 1 ? keep.y! : y
+      add('wander', 0.04 + 0.06 * tr.curiosity + 0.04 * em.interest, [['nada urgente', 1], ['curiosidade', tr.curiosity]], { x: tx, y: ty })
+    }
+  }
+
   add('idle', 0.05, [['nada urgente', 1]])
 
   // Persistência: o objetivo atual ganha um bônus para evitar indecisão.
   const current = m.goal
+  const same = (a: Goal, b: Goal) =>
+    a.kind === b.kind && (a.targetEntity !== undefined || b.targetEntity !== undefined ? a.targetEntity === b.targetEntity : a.x === b.x && a.y === b.y)
   for (const c of cands) {
     c.utility += rng.normal(0, 0.02 * (1 + tr.curiosity))
-    if (current && c.kind === current.kind && c.x === current.x && c.y === current.y) c.utility += 0.12
+    if (current && same(c, current) && c.kind !== 'communicate') c.utility += 0.12
   }
   cands.sort((a, b) => b.utility - a.utility)
   const goal = cands[0]!
-  if (current && goal.kind === current.kind && goal.x === current.x && goal.y === current.y) goal.since = current.since
+  if (current && same(goal, current)) goal.since = current.since
 
   return toIntention(m, ctx, goal)
 }
@@ -182,14 +219,22 @@ function toIntention(m: Mind, ctx: DecideContext, goal: Goal): Decision {
 
   const d = Math.max(Math.abs(goal.x - e.x), Math.abs(goal.y - e.y))
   if (goal.kind === 'eat' && d <= 1) return done({ action: 'eat', plantId: goal.plantId })
+  if (goal.kind === 'investigate' && goal.targetEntity && d <= 2) return done({ action: 'look', x: goal.x, y: goal.y, targetEntity: goal.targetEntity })
   if (goal.kind === 'investigate' && d <= 1) return done({ action: 'look', plantId: goal.plantId, x: goal.x, y: goal.y })
   if (goal.kind === 'drink' && (d <= 1 || isWater(t.biome[idx(e.x, e.y)]!))) return done({ action: 'drink', x: goal.x, y: goal.y })
   if ((goal.kind === 'go-home' || goal.kind === 'shelter') && d <= 1) return done({ action: 'sleep' })
+  if (goal.kind === 'communicate') {
+    const alarm = goal.topic?.startsWith('alarm:')
+    return done({ action: alarm ? 'vocalize' : 'gesture', targetEntity: goal.targetEntity, signal: goal.topic, x: goal.x, y: goal.y })
+  }
+  if (goal.kind === 'approach' && d <= 2) return done({ action: 'look', x: goal.x, y: goal.y })
   if (d === 0) return done({ action: 'idle' })
 
   // Reaproveita o plano atual se ainda leva ao mesmo alvo (o corpo guarda quanto já andou).
   const prev = e.action
-  if (prev.action === 'move' && prev.x === goal.x && prev.y === goal.y && prev.path && prev.path.length > 0) {
+  // Seguir alguém: o alvo anda, então um plano para perto de onde ele estava ainda serve.
+  const slack = goal.kind === 'approach' ? 3 : 0
+  if (prev.action === 'move' && prev.x !== undefined && prev.y !== undefined && Math.abs(prev.x - goal.x) <= slack && Math.abs(prev.y - goal.y) <= slack && prev.path && prev.path.length > 0) {
     const [nx, ny] = prev.path[0]!
     if (Math.max(Math.abs(nx - e.x), Math.abs(ny - e.y)) <= 1) return done({ ...prev, path: prev.path.map((s) => [...s] as [number, number]) })
   }

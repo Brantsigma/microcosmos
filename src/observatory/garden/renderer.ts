@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import type { BeingView, PlantView, Status } from '../../sim-host/protocol.ts'
-import { BeingsLayer, heightAt } from './beings.ts'
+import type { AnimalView, BeingView, PlantView, Status } from '../../sim-host/protocol.ts'
+import { AnimalsLayer, BeingsLayer, heightAt } from './beings.ts'
 import { isSeen } from '../../cognition/seen.ts'
 import { Rng } from '../../core/rng.ts'
 import { SPECIES, type SpeciesId } from '../../world/plants.ts'
@@ -57,6 +57,7 @@ export class GardenRenderer {
   private readonly onPick: (cell: PickedCell | undefined) => void
   private readonly onSelectBeing: (id: string | null) => void
   private readonly beings: BeingsLayer
+  private readonly animals: AnimalsLayer
   private following: string | null = null
   private focusedOnce = false
   private lastFrame = performance.now()
@@ -109,6 +110,8 @@ export class GardenRenderer {
     this.scene.add(this.rain)
     this.beings = new BeingsLayer(host, this.terrain, (id) => this.onSelectBeing(id))
     this.scene.add(this.beings.group)
+    this.animals = new AnimalsLayer(host, this.terrain)
+    this.scene.add(this.animals.group)
 
     this.selection = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.75, 24).rotateX(-Math.PI / 2),
@@ -370,6 +373,10 @@ export class GardenRenderer {
     }
   }
 
+  setAnimals(views: AnimalView[]): void {
+    this.animals.set(views)
+  }
+
   /** Seleciona um habitante e passa a acompanhá-lo com a câmera. */
   follow(id: string | null): void {
     this.following = id
@@ -574,6 +581,7 @@ export class GardenRenderer {
     }
     this.updateCamera()
     this.beings.animate(dt, this.camera, this.host.clientWidth, this.host.clientHeight)
+    this.animals.animate(dt, this.camera, this.host.clientWidth, this.host.clientHeight)
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -582,6 +590,7 @@ export class GardenRenderer {
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
     this.beings.dispose()
+    this.animals.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }
