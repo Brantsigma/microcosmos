@@ -98,7 +98,13 @@ export function upgradeState(state: UniverseState): UniverseState {
     m.socialNeed ??= 0.5
     m.lastGesture ??= -1e9
     m.observedIntake ??= []
+    m.restless ??= 0
+    m.lastCall ??= -1e9
+    // Valores de lugar inflados pelo antigo sono que piscava a cada minuto.
+    for (const [b, v] of Object.entries(m.placeValue)) m.placeValue[Number(b)] = Math.max(-12, Math.min(12, v))
   }
+  s.social.today ??= null
+  s.social.together ??= {}
   return s
 }
 

@@ -61,7 +61,7 @@ export interface Emotions {
   surprise: number
 }
 
-export type GoalKind = 'drink' | 'eat' | 'sleep' | 'rest' | 'explore' | 'investigate' | 'shelter' | 'go-home' | 'approach' | 'avoid' | 'communicate' | 'wander' | 'idle'
+export type GoalKind = 'drink' | 'eat' | 'sleep' | 'rest' | 'explore' | 'investigate' | 'shelter' | 'go-home' | 'approach' | 'avoid' | 'communicate' | 'wander' | 'seek' | 'warm-up' | 'idle'
 
 /** O que se aprendeu sobre um tipo de criatura (pela aparência). */
 export interface CreatureBelief {
@@ -89,6 +89,19 @@ export interface OtherModel {
   sightings: number
   /** Viu o outro parado, sem responder, sem respirar? */
   stillSince: number | null
+  /** Onde já viu o outro dormir (lugar provável para reencontrá-lo). */
+  sleepX?: number
+  sleepY?: number
+  /** Último chamado ouvido do outro: de onde veio o som. */
+  heardTick?: number
+  heardX?: number
+  heardY?: number
+  /** O chamado usava o nome deste habitante? */
+  heardName?: boolean
+  /** Procurou no último lugar conhecido e não achou (evita insistir no mesmo ponto). */
+  searchedTick?: number
+  searchedX?: number
+  searchedY?: number
 }
 
 export interface Goal {
@@ -187,4 +200,8 @@ export interface Mind {
   lastGesture: number
   /** Coisas que viu o outro comer recentemente (para aprender observando). */
   observedIntake: { tick: number; who: string; look: string }[]
+  /** Inquietação (0–1): cresce parado e sem novidade, cai ao andar ou com algo novo. */
+  restless: number
+  /** Último chamado emitido (tick). */
+  lastCall: number
 }

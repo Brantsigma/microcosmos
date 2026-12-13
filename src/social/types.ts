@@ -31,12 +31,27 @@ export interface Utterance {
   word: string
   /** O que foi apontado (chave de significado: "look:…", "water", "creature:…", "self:E001"). */
   topic: string
-  gesture: 'point' | 'self' | 'alarm'
+  gesture: 'point' | 'self' | 'alarm' | 'call'
   /** O ouvinte prestou atenção? */
   attended: boolean
   /** O ouvinte já associava o som ao mesmo significado? */
   success: boolean
   invented: boolean
+  /** De onde veio o som (chamados são ouvidos de longe, sem ver quem chama). */
+  x?: number
+  y?: number
+}
+
+/** Contagem do dia para o resumo na crônica (lado do observador). */
+export interface DayTally {
+  day: number
+  /** Minutos em que os dois estavam acordados a até 8 células (64 m). */
+  together: Record<string, number>
+  exchanges: number
+  understood: number
+  calls: number
+  /** Valores no começo do dia (para calcular quanto andou/comeu). */
+  base: Record<string, { traveled: number; eats: number }>
 }
 
 export interface SocialSection {
@@ -48,6 +63,10 @@ export interface SocialSection {
   log: Utterance[]
   /** Marcos já registrados na crônica. */
   firsts: Record<string, number>
+  /** Contagem do dia em curso. */
+  today: DayTally | null
+  /** Último tick em que cada par se via (para reencontros). */
+  together: Record<string, number>
 }
 
-export const emptySocial = (): SocialSection => ({ relations: {}, lexicons: {}, log: [], firsts: {} })
+export const emptySocial = (): SocialSection => ({ relations: {}, lexicons: {}, log: [], firsts: {}, today: null, together: {} })

@@ -20,6 +20,10 @@ const LABEL_BY_LOOK = new Map<string, string>([
   ...Object.values(SPECIES).map((s) => [lookKey(s.features), s.observerLabel] as [string, string]),
   ...Object.values(ANIMALS).map((a) => [creatureLook(a.features), a.observerLabel] as [string, string])
 ])
+/** Toxicidade real por aparência (só para a legenda do observador na crônica). */
+const TOXICITY_BY_LOOK = new Map<string, number>(Object.values(SPECIES).map((s) => [lookKey(s.features), s.hidden.toxicity]))
+/** "a", "a e b", "a, b e c" */
+const listPt = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} e ${xs.at(-1)}`)
 export const labelOf = (look: string): string => LABEL_BY_LOOK.get(look.replace(/^look:/, '')) ?? (look === 'water' ? 'água' : look)
 
 export function newMind(id: string, traits: Traits): Mind {
@@ -51,7 +55,9 @@ export function newMind(id: string, traits: Traits): Mind {
     others: {},
     socialNeed: 0.5,
     lastGesture: -1e9,
-    observedIntake: []
+    observedIntake: [],
+    restless: 0,
+    lastCall: -1e9
   }
 }
 
@@ -99,7 +105,7 @@ export const cognitiveEngine: Engine<'minds'> = {
       const valueAt = (x: number, y: number, v: number) => {
         if (x < 0 || y < 0 || x >= 128 || y >= 128) return
         const b = blockOf(x, y)
-        m.placeValue[b] = (m.placeValue[b] ?? 0) + v
+        m.placeValue[b] = Math.max(-12, Math.min(12, (m.placeValue[b] ?? 0) + v))
       }
       const sctx: SocialMindContext = {
         tick,
@@ -195,6 +201,10 @@ export const cognitiveEngine: Engine<'minds'> = {
             remember(m, { tick, kind: 'first-taste', x: e.x, y: e.y, valence: nutrition > 0.03 ? 0.5 : 0, arousal: 0.5, note: `provou ${labelOf(look)}`, novelty: 1 }, memCap)
           }
           m.places[o.plantId] && (m.places[o.plantId]!.visits++)
+          const suspicion = m.beliefs[`look:${look}`]?.sickness ?? 0
+          if (m.firsts[`suspect:look:${look}`] !== undefined && suspicion < 0.15) {
+            first(`trust:${look}`, `${name} volta a comer ${labelOf(look)} sem medo`, 0.6, { look })
+          }
           if (learnedByWatching && nutrition > 0.02 && SPECIES[o.species].hidden.toxicity < 0.1) {
             // Comeu algo que só conhecia por ter visto o outro comer, e deu certo.
             improve('socialLearning', 1)
@@ -219,9 +229,17 @@ export const cognitiveEngine: Engine<'minds'> = {
           m.stats.blocked++
           improve('planning', 0)
         } else if (o.kind === 'woke') {
-          const atHome = m.home !== null && blockOf(e.x, e.y) === m.home
-          if (atHome) m.stats.nightsAtHome++
-          valueAt(e.x, e.y, e.body.cold < 0.3 ? 0.4 : -0.3)
+          // Só uma noite (ou um cochilo) de verdade conta para o lugar.
+          const slept = m.goal?.kind === 'sleep' ? tick - m.goal.since : 0
+          if (slept >= 60) {
+            const atHome = m.home !== null && blockOf(e.x, e.y) === m.home
+            if (atHome) m.stats.nightsAtHome++
+            valueAt(e.x, e.y, e.body.cold < 0.3 ? 0.4 : -0.3)
+          }
+          if (p.dark && e.body.cold > 0.8) {
+            first('cold-wake', `${name} acorda de frio no meio da noite`, 0.6)
+            remember(m, { tick, kind: 'cold-night', x: e.x, y: e.y, valence: -0.5, arousal: 0.5, note: 'acordou de frio', novelty: 0.5 }, memCap)
+          }
         }
       }
 
@@ -237,9 +255,22 @@ export const cognitiveEngine: Engine<'minds'> = {
         if (blamed.length) {
           m.stats.sickEpisodes++
           valueAt(e.x, e.y, -1.5)
-          const what = blamed.map(labelOf).join(', ')
+          const what = listPt(blamed.map(labelOf))
           remember(m, { tick, kind: 'sickness', x: e.x, y: e.y, valence: -0.9, arousal: 0.8, note: `passou mal depois de comer ${what}`, novelty: 0.8 }, memCap)
-          first(`sick:${blamed[0]}`, `${name} passa mal depois de comer ${what}`, 0.9, { blamed })
+          // A crônica registra todo mal-estar; a primeira suspeita de cada coisa pesa mais.
+          for (const k of blamed) if ((m.beliefs[k]?.sickness ?? 0) > 0.3) m.firsts[`suspect:${k}`] ??= tick
+          const newSuspect = blamed.filter((k) => m.firsts[`sick:${k}`] === undefined)
+          for (const k of newSuspect) m.firsts[`sick:${k}`] = tick
+          const toxic = blamed.filter((k) => (TOXICITY_BY_LOOK.get(k.replace(/^look:/, '')) ?? 0) > 0)
+          const caption =
+            toxic.length === blamed.length ? '' : toxic.length ? ` (legenda do observador: só ${listPt(toxic.map(labelOf))} faz mal)` : ' (legenda do observador: nada disso é tóxico)'
+          emit({
+            type: 'mind.sickness',
+            actor: `entity:${e.id}`,
+            relevance: newSuspect.length ? 0.9 : 0.55,
+            summary: `${name} passa mal ${newSuspect.length ? 'depois de comer' : 'de novo, depois de comer'} ${what}${caption}`,
+            data: { blamed, toxic }
+          })
         }
       }
       m.lastNausea = nausea
@@ -266,6 +297,18 @@ export const cognitiveEngine: Engine<'minds'> = {
         dark: p.dark,
         stability: 0.5
       })
+      // 6b. Inquietação: ninguém fica parado por muito tempo sem motivo.
+      if (e.asleep) m.restless = Math.max(0, m.restless - 1 / 600)
+      else {
+        const act = e.action.action
+        if (act === 'move') m.restless = Math.max(0, m.restless - 1 / 60)
+        else if (!p.dark && act !== 'eat' && act !== 'drink' && act !== 'gesture' && act !== 'vocalize') {
+          const resting = act === 'rest' ? 0.3 : 1
+          m.restless = Math.min(1, m.restless + ((0.4 + 0.6 * e.traits.curiosity) / 200) * resting * (1 - needPressure * 0.5))
+        }
+        m.restless = Math.max(0, m.restless - Math.min(0.3, novelty * 0.3))
+      }
+
       if (e.body.health < 0.3) first('near-death', `${name} está com a saúde muito baixa (${(e.body.health * 100).toFixed(0)}%)`, 0.9)
 
       // 7. Memória: decaimento e consolidação no sono.
@@ -293,7 +336,9 @@ export const cognitiveEngine: Engine<'minds'> = {
         }
         if (best >= 0 && blockOf(e.x, e.y) === best) {
           m.home = best
-          first('home', `${name} passa a dormir sempre no mesmo lugar`, 0.8, { block: best })
+          if (!first('home', `${name} passa a dormir sempre no mesmo lugar`, 0.8, { block: best })) {
+            emit({ type: 'mind.home', actor: `entity:${e.id}`, relevance: 0.6, summary: `${name} escolhe um novo lugar para dormir`, data: { block: best } })
+          }
         }
       }
 
@@ -326,7 +371,18 @@ export const cognitiveEngine: Engine<'minds'> = {
         m.goal = { kind: 'sleep', since: m.goal?.kind === 'sleep' ? m.goal.since : tick, utility: 1, reasons: [['dormindo', 1]] }
         m.intention = { action: 'sleep' }
       } else if (e.busy <= 0) {
+        first('awake', `${name} abre os olhos pela primeira vez`, 0.7)
         const previous = m.goal
+        // Procurou onde esperava encontrar o outro e não encontrou.
+        if (previous?.kind === 'seek' && previous.targetEntity && previous.x !== undefined && previous.y !== undefined) {
+          const o = m.others[previous.targetEntity]
+          if (o && Math.max(Math.abs(e.x - previous.x), Math.abs(e.y - previous.y)) <= 2 && !p.agents.some((a) => a.id === o.id)) {
+            o.searchedTick = tick
+            o.searchedX = previous.x
+            o.searchedY = previous.y
+            if (o.heardTick !== undefined && Math.abs(previous.x - (o.heardX ?? -99)) <= 2 && Math.abs(previous.y - (o.heardY ?? -99)) <= 2) o.heardTick = undefined
+          }
+        }
         const d = decide(m, {
           tick,
           e: e as DeepReadonly<Entity>,
@@ -369,6 +425,10 @@ export const cognitiveEngine: Engine<'minds'> = {
           }
         }
         if (d.goal.kind === 'sleep' && previous?.kind !== 'sleep') first('sleep', `${name} dorme pela primeira vez`, 0.6)
+        if (d.intention.action === 'vocalize' && d.intention.signal?.startsWith('call:')) m.lastCall = tick
+        if (d.goal.kind === 'seek' && previous?.kind !== 'seek') {
+          first('seek', `${name} sai à procura de ${names[d.goal.targetEntity ?? ''] ?? 'alguém'}`, 0.75)
+        }
         if (d.goal.kind === 'communicate') {
           m.lastGesture = tick
           m.socialNeed = Math.max(0, m.socialNeed - 0.04)

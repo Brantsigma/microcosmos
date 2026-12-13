@@ -5,6 +5,10 @@ import type { Entity } from '../entities/types.ts'
 import { lookKey } from '../cognition/beliefs.ts'
 import { labelOf } from '../cognition/cognitive-engine.ts'
 import type { Relation, SocialSection, Utterance } from './types.ts'
+import { TICKS_PER_DAY } from '../core/clock.ts'
+
+/** Até onde um chamado é ouvido (células; 1 célula ≈ 8 m). */
+export const HEARING_RANGE = 45
 
 /**
  * SOCIAL ENGINE (ARCHITECTURE §4.4).
@@ -120,7 +124,7 @@ export const socialEngine: Engine<'social'> = {
   name: 'social',
   owner: 'SOCIAL',
   owns: ['social'],
-  update({ tick, read, own, emit, rng }) {
+  update({ tick, time, read, own, emit, rng }) {
     const s = own.social
     const people = Object.values(read.entities.byId)
     const names: Record<string, string> = {}
@@ -130,6 +134,24 @@ export const socialEngine: Engine<'social'> = {
       s.firsts[key] = tick
       emit({ type: 'social.first', actor: 'social', relevance, summary, data: { key, ...data } })
       return true
+    }
+
+    // 0. Contagem do dia (para o resumo na crônica).
+    const day = time.day
+    if (!s.today || s.today.day !== day) {
+      const base: Record<string, { traveled: number; eats: number }> = {}
+      for (const e of people) base[e.id] = { traveled: e.traveled, eats: read.minds.byId[e.id]?.stats.eats ?? 0 }
+      s.today = { day, together: {}, exchanges: 0, understood: 0, calls: 0, base }
+    }
+    const today = s.today
+    for (const a of people) {
+      for (const b of people) {
+        if (a.id >= b.id || !a.alive || !b.alive || a.asleep || b.asleep) continue
+        if (Math.hypot(a.x - b.x, a.y - b.y) <= 8) {
+          const pair = `${a.id}+${b.id}`
+          today.together[pair] = (today.together[pair] ?? 0) + 1
+        }
+      }
     }
 
     // 1. Relações e marcos de proximidade.
@@ -144,6 +166,21 @@ export const socialEngine: Engine<'social'> = {
         if (tick - r.lastNear > 120) r.encounters++
         r.lastNear = tick
         r.ticksNear++
+        if (b.alive) {
+          const pairKey = [a.id, b.id].sort().join('+')
+          const last = s.together[pairKey]
+          if (last !== undefined && tick - last >= TICKS_PER_DAY) {
+            const days = Math.floor((tick - last) / TICKS_PER_DAY)
+            emit({
+              type: 'social.reunion',
+              actor: 'social',
+              relevance: days >= 2 ? 0.8 : 0.6,
+              summary: `${a.name} e ${b.name} se reencontram depois de ${days} ${days === 1 ? 'dia' : 'dias'} sem se ver`,
+              data: { a: a.id, b: b.id, days }
+            })
+          }
+          s.together[pairKey] = tick
+        }
         if (seen.distance <= 8 && b.alive) {
           r.familiarity += (1 - r.familiarity) * 0.0015
           // Companhia quando se queria companhia é boa; medo perto do outro, não.
@@ -171,10 +208,44 @@ export const socialEngine: Engine<'social'> = {
 
     // 2. Gestos e sons deste tick: jogo de nomeação.
     const r = rng('social')
+    /**
+     * Chamado: um grito para quem não está à vista. Se quem chama já tem um
+     * nome para o outro, usa o nome. Quem ouve sabe de onde veio o som; só
+     * reconhece o próprio nome se os dois já o compartilham.
+     */
+    const callOut = (speaker: DeepReadonly<Entity>, target: string) => {
+      const lexS = s.lexicons[speaker.id]
+      const word = wordFor(lexS, `self:${target}`) ?? ''
+      const heardBy: string[] = []
+      for (const hearer of people) {
+        if (hearer.id === speaker.id || !hearer.alive || hearer.asleep) continue
+        if (Math.hypot(hearer.x - speaker.x, hearer.y - speaker.y) > HEARING_RANGE) continue
+        const success = !!word && hearer.id === target && meaningOf(s.lexicons[hearer.id], word) === `self:${hearer.id}`
+        s.log.push({ tick, speaker: speaker.id, hearer: hearer.id, word, topic: `self:${target}`, gesture: 'call', attended: true, success, invented: false, x: speaker.x, y: speaker.y })
+        heardBy.push(hearer.name)
+      }
+      if (!heardBy.length) s.log.push({ tick, speaker: speaker.id, hearer: '', word, topic: `self:${target}`, gesture: 'call', attended: false, success: false, invented: false, x: speaker.x, y: speaker.y })
+      today.calls++
+      const how = word ? `chama “${word}”` : 'solta um grito de chamado'
+      emit({
+        type: 'social.call',
+        actor: `entity:${speaker.id}`,
+        relevance: 0.3,
+        summary: `${speaker.name} ${how}${heardBy.length ? ` · ${heardBy.join(' e ')} ouve` : ''}`,
+        data: { target, word, heard: heardBy }
+      })
+      const targetName = names[target] ?? 'alguém'
+      first(`call:${speaker.id}`, `${speaker.name} chama por ${targetName} pela primeira vez`, 0.75, { word })
+      if (word) first(`call-name:${speaker.id}`, `${speaker.name} chama ${targetName} pelo nome: “${word}” (legenda do observador)`, 0.9, { word })
+    }
     for (const speaker of people) {
       const act = speaker.action
       if (!speaker.alive || speaker.asleep || (act.action !== 'gesture' && act.action !== 'vocalize') || !act.signal) continue
       if (s.log.some((u) => u.speaker === speaker.id && u.tick === tick)) continue
+      if (act.signal.startsWith('call:')) {
+        callOut(speaker, act.signal.slice(5))
+        continue
+      }
       const alarm = act.signal.startsWith('alarm:')
       const topic = alarm ? act.signal.slice(6) : act.signal
       const lexS = (s.lexicons[speaker.id] ??= {})
@@ -204,6 +275,8 @@ export const socialEngine: Engine<'social'> = {
         } else if (attended) {
           strengthen(lexH, word, topic, 0.3)
         }
+        today.exchanges++
+        if (success) today.understood++
         const relSH = ((s.relations[speaker.id] ??= {})[hearer.id] ??= newRelation(tick))
         const relHS = ((s.relations[hearer.id] ??= {})[speaker.id] ??= newRelation(tick))
         relSH.exchanges++
@@ -249,5 +322,40 @@ export const socialEngine: Engine<'social'> = {
       }
     }
     if (s.log.length > 80) s.log.splice(0, s.log.length - 80)
+
+    // 3. Resumo do dia, no último minuto do dia (23:59).
+    if (time.hour === 23 && time.minute === 59) {
+      emit({ type: 'chronicle.day', actor: 'social', relevance: 0.55, summary: daySummary(today, people, read.minds.byId as never), data: { ...today } })
+    }
   }
+}
+
+const km = (cells: number) => `${((cells * 8) / 1000).toFixed(1).replace('.', ',')} km`
+const hours = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`)
+
+/** "Resumo do dia 012 · juntos 3 h 20 · 14 trocas (11 entendidas) · Adam andou 2,4 km e comeu 9 vezes · …" */
+function daySummary(
+  today: NonNullable<SocialSection['today']>,
+  people: DeepReadonly<Entity>[],
+  minds: Record<string, { stats: { eats: number } } | undefined>
+): string {
+  const parts = [`Resumo do dia ${String(today.day).padStart(3, '0')}`]
+  const alive = people.filter((e) => e.alive)
+  if (alive.length >= 2) {
+    const together = Object.values(today.together).reduce((a, b) => a + b, 0)
+    parts.push(together > 0 ? `juntos ${hours(together)}` : 'não se encontraram')
+  }
+  if (today.exchanges > 0) parts.push(`${today.exchanges} ${today.exchanges === 1 ? 'troca' : 'trocas'} de sinais (${today.understood} ${today.understood === 1 ? 'entendida' : 'entendidas'})`)
+  if (today.calls > 0) parts.push(`${today.calls} ${today.calls === 1 ? 'chamado' : 'chamados'}`)
+  for (const e of people) {
+    const b = today.base[e.id]
+    if (!b) continue
+    if (!e.alive) {
+      parts.push(`${e.name}: sem vida`)
+      continue
+    }
+    const eats = (minds[e.id]?.stats.eats ?? 0) - b.eats
+    parts.push(`${e.name} andou ${km(e.traveled - b.traveled)} e comeu ${eats} ${eats === 1 ? 'vez' : 'vezes'}`)
+  }
+  return parts.join(' · ')
 }

@@ -108,6 +108,8 @@ export const GOAL_LABEL: Record<GoalKind, string> = {
   avoid: 'afastar-se',
   communicate: 'comunicar-se',
   wander: 'passear',
+  seek: 'procurar o outro',
+  'warm-up': 'esquentar-se',
   idle: 'ficar parado'
 }
 
@@ -186,7 +188,10 @@ export function beingViews(state: DeepReadonly<UniverseState>): BeingView[] {
       const u = state.social.log[i]!
       if (state.tick - u.tick > 30) break
       if (u.speaker === e.id) {
-        said = { word: u.word, meaning: meaningLabel(u.topic, names), tick: u.tick, understood: u.success }
+        said =
+          u.gesture === 'call'
+            ? { word: u.word || 'ôô!', meaning: `chama ${meaningLabel(u.topic, names)}`, tick: u.tick, understood: u.success }
+            : { word: u.word, meaning: meaningLabel(u.topic, names), tick: u.tick, understood: u.success }
         break
       }
     }

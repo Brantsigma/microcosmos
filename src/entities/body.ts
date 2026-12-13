@@ -38,7 +38,7 @@ export function bodyTick(b: Body, c: BodyContext): { damage: number; source: Dam
   b.thirst = clamp(b.thirst + (activity * heat) / D, 0, 1)
 
   if (c.asleep) b.energy = clamp(b.energy + 1 / (6.5 * 60), 0, 1)
-  else b.energy = clamp(b.energy - 1 / (17 * 60) - (c.moving ? 0.00035 : 0), 0, 1)
+  else b.energy = clamp(b.energy - 1 / (20 * 60) - (c.moving ? 0.00035 : 0), 0, 1)
 
   b.toxins = Math.max(0, b.toxins - (0.15 + 0.5 * b.toxins) / D)
 

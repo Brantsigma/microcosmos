@@ -90,7 +90,9 @@ export const entityBodyEngine: Engine<'entities'> = {
       } else if (e.asleep) {
         const light = read.world.environment.light
         const b = e.body
-        const rested = b.energy >= 0.99 || (b.energy > 0.75 && light > 0.35)
+        // Ritmo do dia: no escuro o corpo continua dormindo mesmo descansado;
+        // com luz, acorda quando já recuperou o bastante.
+        const rested = light > 0.15 && (b.energy >= 0.99 || (b.energy > 0.75 && light > 0.35))
         const urgent = b.energy > 0.25 && (b.thirst > 0.9 || b.hunger > 0.95 || b.pain > 0.6 || b.cold > 0.85)
         if (rested || urgent) {
           e.asleep = false

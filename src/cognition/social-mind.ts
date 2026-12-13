@@ -152,6 +152,11 @@ export function socialPerception(m: Mind, ctx: SocialMindContext): SocialApprais
       continue
     }
     o.stillSince = null
+    if (a.asleep) {
+      o.sleepX = a.x
+      o.sleepY = a.y
+    }
+    o.heardTick = undefined
 
     // Aprender observando: o que o outro come.
     if (a.action === 'eat' && a.plantId !== undefined) {
@@ -186,6 +191,26 @@ export function socialPerception(m: Mind, ctx: SocialMindContext): SocialApprais
   // Comunicação: trocas do tick anterior registradas pelo SOCIAL ENGINE.
   for (const u of ctx.social.log) {
     if (u.tick !== tick - 1) continue
+    if (u.gesture === 'call') {
+      // Um chamado ouvido de longe: dá a direção de quem chama.
+      if (u.hearer !== e.id || u.x === undefined || u.y === undefined) continue
+      const o = m.others[u.speaker]
+      if (!o || p.agents.some((a) => a.id === u.speaker)) continue
+      o.heardTick = tick
+      o.heardX = u.x
+      o.heardY = u.y
+      o.heardName = u.success
+      out.novelty += 0.2
+      const who = ctx.names[u.speaker] ?? 'outro'
+      first(`heard-call:${u.speaker}`, `${name} ouve ${who} chamar ao longe`, 0.65, { word: u.word })
+      if (u.success) {
+        improve('communication', 0.8)
+        if (first(`own-name`, `${name} reconhece o próprio nome quando ${who} chama “${u.word}” (legenda do observador)`, 1, { word: u.word })) {
+          remember('own-name', 0.6, 0.7, `ouviu ${who} chamar seu nome`, 1, u.x, u.y)
+        }
+      }
+      continue
+    }
     if (u.speaker === e.id) {
       if (u.success) improve('communication', 1)
     } else if (u.hearer === e.id && u.attended) {

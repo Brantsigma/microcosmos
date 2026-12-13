@@ -8,7 +8,7 @@ import { planPath } from './pathfinding.ts'
 import { isSeen, unseenAround } from './seen.ts'
 import type { Goal, GoalKind, Mind } from './types.ts'
 import type { Relation } from '../social/types.ts'
-import { socialCandidates } from './social-decide.ts'
+import { CALL_INTERVAL, socialCandidates } from './social-decide.ts'
 
 /**
  * Decisão local por utilidade (ARCHITECTURE §5.1). Nenhum LLM.
@@ -118,7 +118,11 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
   // ── Dormir, descansar, abrigar-se ──
   const dark = p.dark
   // Com medo não se dorme (a menos que o corpo não aguente mais).
-  const sleepU = (dark ? 0.3 + tired * 0.9 : tired > 0.75 ? tired ** 2 * 1.3 : 0) * (1 - em.fear * 0.75 * (1 - tired ** 4))
+  // No escuro o sono vem fácil, mas só com algum cansaço (ninguém dorme ao abrir os olhos).
+  // Com muito frio não se consegue dormir, a menos que o corpo não aguente mais.
+  const sleepy = dark ? tired > 0.2 : tired > 0.75
+  const tooCold = p.feel.cold > 0.8 && tired < 0.9
+  const sleepU = (sleepy && !tooCold ? (dark ? 0.3 + tired * 0.9 : tired ** 2 * 1.3) : 0) * (1 - em.fear * 0.75 * (1 - tired ** 4))
   if (sleepU > 0) {
     const home = m.home
     if (dark && home !== null) {
@@ -149,7 +153,14 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
     const f = nearestKnownBiome(m, t, e.x, e.y, Biome.Forest, 30)
     if (f) add('shelter', 0.3 + p.feel.cold + p.feel.wet * 0.3, [['frio', p.feel.cold], ['aprendeu que a floresta é mais quente à noite', 1]], { x: f[0], y: f[1] })
   }
-  if (!dark && (tired > 0.55 || p.feel.pain > 0.35)) add('rest', Math.max((tired - 0.55) * 1.5, p.feel.pain * 0.9), [['cansaço', tired], ['dor', p.feel.pain]])
+  if (!dark && (tired > 0.7 || p.feel.pain > 0.35)) add('rest', Math.max((tired - 0.7) * 1.5, p.feel.pain * 0.9), [['cansaço', tired], ['dor', p.feel.pain]])
+  // Acordado no escuro, sem sono: deitar e esperar a luz.
+  if (dark && sleepU <= 0 && p.feel.cold < 0.6) add('rest', 0.08, [['escuro', 1]])
+  // Frio à noite: mexer-se esquenta; perto de outro corpo, mais ainda.
+  if (dark && p.feel.cold > 0.55) {
+    const warmth = warmSpot(m, e, tick)
+    if (warmth) add('warm-up', 0.25 + p.feel.cold * 0.6, [['frio', p.feel.cold], [warmth.near ? 'outro perto' : 'mexer-se aquece', 1]], { x: warmth.x, y: warmth.y, targetEntity: warmth.near })
+  }
 
   // ── Explorar e investigar ──
   const needMax = Math.max(needH, needT)
@@ -178,17 +189,14 @@ export function decide(m: Mind, ctx: DecideContext): Decision {
 
   socialCandidates(m, { tick, e, p, t, rng, relations: ctx.relations ?? {} }, add)
 
-  // Passear: sem nada urgente, andar um pouco por lugares conhecidos.
-  if (!dark && needMax < 0.3 && tired < 0.5 && rng.chance(0.5)) {
-    const ang = rng.range(0, Math.PI * 2)
-    const r = rng.range(3, 10)
-    const x = Math.round(e.x + Math.cos(ang) * r)
-    const y = Math.round(e.y + Math.sin(ang) * r)
-    if (inBounds(x, y) && isSeen(m.seen, idx(x, y)) && !isWater(t.biome[idx(x, y)]!)) {
-      const keep = m.goal?.kind === 'wander' && m.goal.x !== undefined ? m.goal : null
-      const tx = keep && dist(e.x, e.y, keep.x!, keep.y!) > 1 ? keep.x! : x
-      const ty = keep && dist(e.x, e.y, keep.x!, keep.y!) > 1 ? keep.y! : y
-      add('wander', 0.04 + 0.06 * tr.curiosity + 0.04 * em.interest, [['nada urgente', 1], ['curiosidade', tr.curiosity]], { x: tx, y: ty })
+  // Passear: sem nada urgente, a inquietação leva a andar por lugares conhecidos,
+  // rever onde havia frutos, subir a um ponto alto, voltar a um lugar bom.
+  if (!dark && needMax < 0.45 && tired < 0.7) {
+    const keep = m.goal?.kind === 'wander' && m.goal.x !== undefined && dist(e.x, e.y, m.goal.x, m.goal.y!) > 1 ? m.goal : null
+    const target = keep ? { x: keep.x!, y: keep.y!, why: keep.reasons[1]?.[0] ?? 'andar' } : wanderTarget(m, e, t, rng, tick)
+    if (target) {
+      const u = 0.04 + 0.06 * tr.curiosity + 0.04 * em.interest + m.restless * 0.35
+      add('wander', u, [['inquietação', m.restless], [target.why, 1], ['curiosidade', tr.curiosity]], { x: target.x, y: target.y })
     }
   }
 
@@ -228,12 +236,17 @@ function toIntention(m: Mind, ctx: DecideContext, goal: Goal): Decision {
     return done({ action: alarm ? 'vocalize' : 'gesture', targetEntity: goal.targetEntity, signal: goal.topic, x: goal.x, y: goal.y })
   }
   if (goal.kind === 'approach' && d <= 2) return done({ action: 'look', x: goal.x, y: goal.y })
+  if (goal.kind === 'warm-up' && goal.targetEntity && d <= 1) return done({ action: 'rest' })
+  // Procurando: de tempos em tempos, para e chama (pelo nome, se já existe um).
+  if (goal.kind === 'seek' && ctx.tick - m.lastCall >= CALL_INTERVAL) {
+    return done({ action: 'vocalize', signal: `call:${goal.targetEntity}`, targetEntity: goal.targetEntity })
+  }
   if (d === 0) return done({ action: 'idle' })
 
   // Reaproveita o plano atual se ainda leva ao mesmo alvo (o corpo guarda quanto já andou).
   const prev = e.action
   // Seguir alguém: o alvo anda, então um plano para perto de onde ele estava ainda serve.
-  const slack = goal.kind === 'approach' ? 3 : 0
+  const slack = goal.kind === 'approach' || goal.kind === 'warm-up' ? 3 : 0
   if (prev.action === 'move' && prev.x !== undefined && prev.y !== undefined && Math.abs(prev.x - goal.x) <= slack && Math.abs(prev.y - goal.y) <= slack && prev.path && prev.path.length > 0) {
     const [nx, ny] = prev.path[0]!
     if (Math.max(Math.abs(nx - e.x), Math.abs(ny - e.y)) <= 1) return done({ ...prev, path: prev.path.map((s) => [...s] as [number, number]) })
@@ -269,6 +282,67 @@ function chooseFrontier(m: Mind, e: DeepReadonly<Entity>, t: Terrain, rng: Rng, 
     }
   }
   return bestScore > 0.6 ? best : null
+}
+
+/**
+ * Para onde passear: amostra lugares conhecidos a 6–30 células e prefere os
+ * que a mente tem motivo para rever (frutos vistos há tempo, lugares bons,
+ * pontos altos de onde se vê longe). Nada aqui usa o que a mente não sabe.
+ */
+function wanderTarget(m: Mind, e: DeepReadonly<Entity>, t: Terrain, rng: Rng, tick: number): { x: number; y: number; why: string } | null {
+  let best: { x: number; y: number; why: string } | null = null
+  let bestScore = -Infinity
+  const places = Object.values(m.places)
+  for (let i = 0; i < 10; i++) {
+    let x: number
+    let y: number
+    let why = 'andar por aí'
+    let score = rng.next()
+    if (i < 3 && places.length) {
+      const pl = places[rng.int(0, places.length)]!
+      x = pl.x + rng.int(-1, 2)
+      y = pl.y + rng.int(-1, 2)
+      const stale = (tick - pl.seenTick) / 1440
+      score += Math.min(1.5, stale) + (pl.fruits > 0 ? 0.3 : 0)
+      why = 'rever onde havia frutos'
+    } else {
+      const ang = rng.range(0, Math.PI * 2)
+      const r = rng.range(6, 30)
+      x = Math.round(e.x + Math.cos(ang) * r)
+      y = Math.round(e.y + Math.sin(ang) * r)
+    }
+    if (!inBounds(x, y)) continue
+    const c = idx(x, y)
+    if (!isSeen(m.seen, c) || isWater(t.biome[c]!)) continue
+    const d = dist(e.x, e.y, x, y)
+    if (d < 5) continue
+    const value = m.placeValue[blockOf(x, y)] ?? 0
+    if (value < -1) continue
+    const high = t.height[c]! - t.height[idx(e.x, e.y)]!
+    if (why === 'andar por aí' && high > 0.08) why = 'subir para ver longe'
+    else if (why === 'andar por aí' && value > 2) why = 'voltar a um lugar bom'
+    score += Math.max(0, high) * 4 + Math.min(1, Math.max(0, value) / 6) - d / 60
+    if (score > bestScore) {
+      bestScore = score
+      best = { x, y, why }
+    }
+  }
+  return best
+}
+
+/** Para onde ir para esquentar: o outro, se estava perto há pouco; senão, mexer-se em volta. */
+function warmSpot(m: Mind, e: DeepReadonly<Entity>, tick: number): { x: number; y: number; near?: string } | null {
+  for (const o of Object.values(m.others)) {
+    if (o.stillSince !== null || tick - o.lastSeen > 6 * 60) continue
+    const d = dist(e.x, e.y, o.x, o.y)
+    if (d <= 25 && d > 1) return { x: o.x, y: o.y, near: o.id }
+  }
+  const k = Math.floor(tick / 20) % 4
+  const dx = [2, 0, -2, 0][k]!
+  const dy = [0, 2, 0, -2][k]!
+  const x = e.x + dx
+  const y = e.y + dy
+  return inBounds(x, y) ? { x, y } : null
 }
 
 function nearestKnownBiome(m: Mind, t: Terrain, x0: number, y0: number, biome: number, r: number): [number, number] | null {

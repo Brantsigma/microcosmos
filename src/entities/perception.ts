@@ -32,6 +32,13 @@ export function feltTemperature(e: DeepReadonly<Entity>, state: DeepReadonly<Uni
   const biome = t.biome[idx(e.x, e.y)]
   if (biome === Biome.Forest) temp += state.world.environment.isDaylight ? -1 : 2 // sombra de dia, abrigo à noite
   if (e.action.action === 'move') temp += 3
+  // Calor do corpo de outro habitante encostado (dormir junto aquece).
+  for (const o of Object.values(state.entities.byId)) {
+    if (o.id !== e.id && o.alive && Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y)) <= 1) {
+      temp += 3
+      break
+    }
+  }
   return temp
 }
 

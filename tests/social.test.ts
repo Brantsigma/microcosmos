@@ -59,7 +59,7 @@ describe('jogo de nomeação', () => {
   })
 
   it('palavra compartilhada exige o mesmo par som↔significado nos dois', () => {
-    const social = { relations: {}, log: [], firsts: {}, lexicons: { A: { 'ka-tu': { water: 0.9 } }, B: { 'ka-tu': { water: 0.6 }, 'po-li': { 'look:x': 0.5 } } } }
+    const social = { relations: {}, log: [], firsts: {}, today: null, together: {}, lexicons: { A: { 'ka-tu': { water: 0.9 } }, B: { 'ka-tu': { water: 0.6 }, 'po-li': { 'look:x': 0.5 } } } }
     expect(sharedWords(social, 'A', 'B')).toEqual([{ word: 'ka-tu', meaning: 'water' }])
   })
 })
