@@ -1,7 +1,7 @@
 import type { Engine } from '../core/simulation.ts'
 import type { WorldSection } from '../core/state.ts'
 import { lightAt } from './daylight.ts'
-import { growPlantsOneHour, seedPlants } from './plants.ts'
+import { growPlantsOneHour, plantById, seedPlants } from './plants.ts'
 import { getTerrain } from './terrain.ts'
 import { initialWeather, newDay, temperatureAt, weatherHour } from './weather.ts'
 
@@ -10,7 +10,8 @@ export function initialWorld(seed: string): WorldSection {
   return {
     environment: { light: 0, isDaylight: false },
     weather: initialWeather(),
-    plants: seedPlants(seed, getTerrain(seed))
+    plants: seedPlants(seed, getTerrain(seed)),
+    harvestCursor: 0
   }
 }
 
@@ -21,9 +22,17 @@ export function initialWorld(seed: string): WorldSection {
 export const worldEngine: Engine<'world'> = {
   name: 'world',
   owns: ['world'],
-  update({ tick, time, own, emit, rng }) {
+  update({ tick, time, read, own, emit, rng }) {
     const world = own.world
     const w = world.weather
+
+    // Frutos colhidos pelos habitantes no tick anterior.
+    for (const h of read.entities.harvests) {
+      if (h.seq <= world.harvestCursor) continue
+      const plant = plantById(world.plants, h.plantId)
+      if (plant) plant.fruits = Math.max(0, plant.fruits - 1)
+      world.harvestCursor = h.seq
+    }
     const hourly = time.minute === 0
 
     if (time.hour === 0 && time.minute === 0 && tick > 0) newDay(w, rng('weather'))

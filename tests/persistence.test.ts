@@ -41,7 +41,7 @@ describe('persistência e continuidade', () => {
     const u = openUniverse(path, clock.now)
     expect(u.born).toBe(true)
     expect(u.store.recentEvents(10, 0.5).map((e) => e.type).sort()).toEqual(
-      ['genesis.conditions', 'genesis.environment', 'genesis.protocol']
+      ['entity.born', 'genesis.conditions', 'genesis.environment', 'genesis.protocol']
     )
     u.store.close()
   })

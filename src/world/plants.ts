@@ -156,3 +156,28 @@ export function growPlantsOneHour(plants: Plant[], rainIntensity: number, isDayl
   }
   return born
 }
+
+const cellIndexCache = new WeakMap<readonly Plant[], Map<number, number>>()
+
+/** Índice célula → posição da planta no array (plantas não mudam de lugar). */
+export function plantAtCell(plants: readonly Plant[], cell: number): Plant | undefined {
+  let index = cellIndexCache.get(plants)
+  if (!index) {
+    index = new Map()
+    plants.forEach((p, i) => index!.set(p.y * 128 + p.x, i))
+    cellIndexCache.set(plants, index)
+  }
+  const i = index.get(cell)
+  return i === undefined ? undefined : plants[i]
+}
+
+const byIdCache = new WeakMap<readonly Plant[], Map<number, Plant>>()
+
+export function plantById(plants: readonly Plant[], id: number): Plant | undefined {
+  let index = byIdCache.get(plants)
+  if (!index) {
+    index = new Map(plants.map((p) => [p.id, p]))
+    byIdCache.set(plants, index)
+  }
+  return index.get(id)
+}

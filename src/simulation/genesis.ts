@@ -5,6 +5,7 @@ import type { UniverseKind, UniverseState } from '../core/state.ts'
 import { ENGINE_VERSION } from '../core/version.ts'
 import { defaultEngines } from './engines.ts'
 import { initialWorld } from '../world/world-engine.ts'
+import { introduceEntities } from './population.ts'
 
 export interface GenesisOptions {
   name?: string
@@ -33,13 +34,15 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
     seqCursor: 1,
     rng: {},
     world: initialWorld(seed),
-    entities: { byId: {} }
+    entities: { byId: {}, harvests: [], nextHarvestSeq: 1 },
+    minds: { byId: {} }
   }
 }
 
 /** GENESIS PROTOCOL: cria o universo e registra seus primeiros eventos. */
 export function genesis(opts: GenesisOptions = {}): { sim: Simulation; events: SimEvent[] } {
   const state = initialState(opts)
+  const births = introduceEntities(state)
   const sim = new Simulation(state, defaultEngines())
   const protocol = sim.emit({
     type: 'genesis.protocol',
@@ -63,6 +66,7 @@ export function genesis(opts: GenesisOptions = {}): { sim: Simulation; events: S
     data: { seed: state.meta.seed },
     causes: [protocol.seq]
   })
+  for (const b of births) sim.emit({ ...b, causes: [protocol.seq] })
   return { sim, events: sim.drainEvents() }
 }
 
@@ -75,10 +79,26 @@ export function upgradeState(state: UniverseState): UniverseState {
   const fresh = initialWorld(s.meta.seed)
   s.world.weather ??= fresh.weather
   s.world.plants ??= fresh.plants
+  s.world.harvestCursor ??= 0
+  s.entities.harvests ??= []
+  s.entities.nextHarvestSeq ??= 1
+  s.minds ??= { byId: {} }
+  for (const m of Object.values(s.minds.byId)) {
+    m.retrieval ??= null
+    m.activePlan ??= null
+  }
   return s
 }
 
-/** Retoma um universo a partir de um snapshot. */
+/**
+ * Retoma um universo a partir de um snapshot. Se ele nasceu antes de os
+ * habitantes existirem (G0/G1), os primeiros habitantes surgem agora, como
+ * se o criador os introduzisse naquele momento.
+ */
 export function resume(state: UniverseState): Simulation {
-  return new Simulation(upgradeState(state), defaultEngines())
+  const s = upgradeState(state)
+  const births = introduceEntities(s)
+  const sim = new Simulation(s, defaultEngines())
+  for (const b of births) sim.emit(b)
+  return sim
 }
