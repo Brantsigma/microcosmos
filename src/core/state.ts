@@ -1,4 +1,6 @@
 import type { RngState } from './rng.ts'
+import type { Plant } from '../world/plants.ts'
+import type { Weather } from '../world/weather.ts'
 
 /**
  * Estado completo de um universo. Tudo que é necessário para retomar a
@@ -26,6 +28,9 @@ export interface WorldSection {
     light: number
     isDaylight: boolean
   }
+  weather: Weather
+  /** Plantas e seus frutos. O terreno não fica aqui: é derivado da semente (world/terrain.ts). */
+  plants: Plant[]
 }
 
 /** Dono: ENTITY ENGINE (vazio até G2) */

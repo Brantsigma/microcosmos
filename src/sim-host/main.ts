@@ -16,6 +16,8 @@ let universe: OpenedUniverse | undefined
 let loop: NodeJS.Timeout | undefined
 let lastReal = Date.now()
 let lastStatus = 0
+let lastFruits = 0
+let lastFruitsKey = ''
 
 function status(): void {
   if (!universe) return
@@ -29,9 +31,24 @@ function status(): void {
       label: formatSimTime(sim.time),
       speed: universe.runner.speed,
       light: env.light,
-      isDaylight: env.isDaylight
+      isDaylight: env.isDaylight,
+      weather: {
+        raining: sim.view.world.weather.raining,
+        rainIntensity: sim.view.world.weather.rainIntensity,
+        cloudiness: sim.view.world.weather.cloudiness,
+        temperature: sim.view.world.weather.temperature
+      }
     }
   })
+}
+
+function fruits(force = false): void {
+  if (!universe) return
+  const list = universe.runner.sim.view.world.plants.map((p) => p.fruits)
+  const key = list.join(',')
+  if (!force && key === lastFruitsKey) return
+  lastFruitsKey = key
+  send({ type: 'fruits', fruits: list })
 }
 
 function startLoop(): void {
@@ -44,6 +61,10 @@ function startLoop(): void {
     if (now - lastStatus >= 100) {
       status()
       lastStatus = now
+    }
+    if (now - lastFruits >= 1000) {
+      fruits()
+      lastFruits = now
     }
   }, 50)
 }
@@ -58,6 +79,7 @@ async function catchUp(ticks: number): Promise<void> {
     ticks: r.toTick - r.fromTick,
     chronicle: r.chronicle
   })
+  fruits(true)
 }
 
 async function handle(msg: ToHost): Promise<void> {
@@ -70,7 +92,8 @@ async function handle(msg: ToHost): Promise<void> {
         born: universe.born,
         info: { name: meta.name, seed: meta.seed, kind: meta.kind, engineVersion: meta.engineVersion },
         catchUp: universe.catchUp,
-        chronicle: universe.store.recentEvents(200, 0).reverse()
+        chronicle: universe.store.recentEvents(200, 0).reverse(),
+        plants: universe.runner.sim.view.world.plants.map((p) => ({ id: p.id, species: p.species, x: p.x, y: p.y, fruits: p.fruits }))
       })
       if (universe.catchUp.needsConfirmation) {
         send({ type: 'catchUpConfirm', plan: universe.catchUp })

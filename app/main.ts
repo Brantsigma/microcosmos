@@ -23,6 +23,7 @@ function universePath(): string {
 function startHost(): UtilityProcess {
   const child = utilityProcess.fork(join(here, 'sim-host.js'), [], { serviceName: 'microcosmos-sim', stdio: 'inherit' })
   child.on('message', (msg: FromHost) => {
+    if (process.env.MICROCOSMOS_DEBUG && msg.type !== 'status') console.log('[host]', msg.type)
     win?.webContents.send('host', msg)
     if (msg.type === 'closed' && quitting) app.exit(0)
   })
@@ -43,6 +44,9 @@ function createWindow(): void {
     webPreferences: { preload: join(here, '../preload/index.cjs'), sandbox: true, contextIsolation: true }
   })
   win.once('ready-to-show', () => win?.show())
+  if (process.env.MICROCOSMOS_DEBUG) {
+    win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}]`, e.message))
+  }
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(here, '../renderer/index.html'))
 }

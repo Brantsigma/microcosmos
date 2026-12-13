@@ -1,7 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { CHRONICLE_THRESHOLD, type SimEvent } from '../core/events.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
-import type { FromHost, Status, UniverseInfo } from '../sim-host/protocol.ts'
+import type { FromHost, PlantView, Status, UniverseInfo } from '../sim-host/protocol.ts'
+import { GardenRenderer, type PickedCell } from './garden/renderer.ts'
+import { SPECIES } from '../world/plants.ts'
+import { BIOME_LABEL, CELL_METERS, METERS_PER_HEIGHT, altitudeTempOffset, getTerrain } from '../world/terrain.ts'
 import { formatDuration, formatSimTime, timeOf } from '../core/clock.ts'
 
 const SPEEDS = [
@@ -34,6 +37,9 @@ export function App() {
   const [away, setAway] = useState<Away>()
   const [showRoutine, setShowRoutine] = useState(false)
   const [error, setError] = useState<string>()
+  const [plants, setPlants] = useState<PlantView[]>()
+  const [fruits, setFruits] = useState<number[]>()
+  const [picked, setPicked] = useState<PickedCell>()
 
   useEffect(() => {
     const off = window.microcosmos.onMessage((msg: FromHost) => {
@@ -41,6 +47,7 @@ export function App() {
         case 'opened':
           setInfo(msg.info)
           setEvents(msg.chronicle)
+          setPlants(msg.plants)
           if (msg.born) setIntro(0)
           return
         case 'catchUpConfirm':
@@ -61,6 +68,9 @@ export function App() {
           return
         case 'error':
           setError(msg.message)
+          return
+        case 'fruits':
+          setFruits(msg.fruits)
           return
         case 'closed':
           return
@@ -86,6 +96,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">MICROCOSMOS</div>
         <div className="clock">{status?.label ?? '—'}</div>
+        {status && <WeatherBadge status={status} />}
         <div className="speeds">
           {SPEEDS.map((s) => (
             <button
@@ -101,8 +112,15 @@ export function App() {
       </header>
 
       <main className="layout">
-        <Sky status={status} />
-        <Chronicle events={events} showRoutine={showRoutine} onToggle={() => setShowRoutine((v) => !v)} />
+        {info && plants ? (
+          <Garden seed={info.seed} plants={plants} status={status} fruits={fruits} onPick={setPicked} />
+        ) : (
+          <section className="garden" />
+        )}
+        <aside className="side">
+          {picked && info && <CellInspector cell={picked} seed={info.seed} fruits={fruits} plants={plants} status={status} />}
+          <Chronicle events={events} showRoutine={showRoutine} onToggle={() => setShowRoutine((v) => !v)} />
+        </aside>
       </main>
 
       <footer className="footer">
@@ -140,28 +158,123 @@ function GenesisIntro({ lines }: { lines: string[] }) {
   )
 }
 
-/** Céu do jardim: cor e posição do sol/lua seguem a luz e a hora simuladas. */
-function Sky({ status }: { status?: Status }) {
-  const light = status?.light ?? 0
-  const f = status?.time.dayFraction ?? 0.25
-  const isSun = f >= 0.25 && f < 0.75
-  // Sol percorre o arco das 06h às 18h; lua, das 18h às 06h.
-  const arcT = isSun ? (f - 0.25) / 0.5 : ((f + 0.25) % 1) / 0.5
-  const x = 8 + arcT * 84
-  const y = 78 - Math.sin(Math.PI * arcT) * 62
-  const top = mix([6, 8, 20], [64, 132, 214], light)
-  const bottom = mix([14, 16, 34], [180, 214, 240], light)
-  const ground = mix([10, 18, 12], [70, 130, 66], light)
+function WeatherBadge({ status }: { status: Status }) {
+  const w = status.weather
+  const sky = w.raining ? (w.rainIntensity > 0.6 ? 'chuva forte' : 'chuva') : w.cloudiness > 0.6 ? 'nublado' : status.isDaylight ? 'céu limpo' : 'noite'
   return (
-    <section className="sky" style={{ background: `linear-gradient(${rgb(top)}, ${rgb(bottom)})` }}>
-      <div className="stars" style={{ opacity: Math.max(0, 1 - light * 3) }} />
-      <div className={isSun ? 'sun' : 'moon'} style={{ left: `${x}%`, top: `${y}%` }} />
-      <div className="ground" style={{ background: rgb(ground) }} />
-      <div className="sky-caption">
-        {status ? (status.isDaylight ? 'dia' : 'noite') : ''} · luz {(light * 100).toFixed(0)}%
-        <br />
-        <span className="muted">O jardim e seus habitantes chegam nas próximas etapas.</span>
+    <div className="weather" title="Clima no vale">
+      {sky} · {w.temperature.toFixed(0)} °C
+    </div>
+  )
+}
+
+/** O jardim em 2.5D. O renderizador vive fora do React; aqui só ligamos os dados. */
+function Garden(props: { seed: string; plants: PlantView[]; status?: Status; fruits?: number[]; onPick: (c?: PickedCell) => void }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const garden = useRef<GardenRenderer | null>(null)
+  const { seed, plants, status, fruits, onPick } = props
+
+  const [failed, setFailed] = useState<string>()
+
+  useEffect(() => {
+    try {
+      garden.current = new GardenRenderer(hostRef.current!, seed, plants, onPick)
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : String(err))
+      return
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'q') garden.current?.rotate(-1)
+      if (e.key === 'e') garden.current?.rotate(1)
+      if (e.key === '+' || e.key === '=') garden.current?.zoomBy(1.2)
+      if (e.key === '-') garden.current?.zoomBy(1 / 1.2)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      garden.current?.dispose()
+      garden.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed])
+  useEffect(() => {
+    if (status) garden.current?.setStatus(status)
+  }, [status])
+  useEffect(() => {
+    if (fruits) garden.current?.setFruits(fruits)
+  }, [fruits])
+
+  return (
+    <section className="garden">
+      <div ref={hostRef} className="garden-canvas" />
+      {failed && (
+        <div className="garden-failed">
+          Não foi possível iniciar o 3D (WebGL). A simulação continua normalmente.
+          <br />
+          <span className="muted">{failed}</span>
+        </div>
+      )}
+      <div className="cam-controls">
+        <button title="Girar (Q)" onClick={() => garden.current?.rotate(-1)}>⟲</button>
+        <button title="Girar (E)" onClick={() => garden.current?.rotate(1)}>⟳</button>
+        <button title="Aproximar (+)" onClick={() => garden.current?.zoomBy(1.25)}>+</button>
+        <button title="Afastar (−)" onClick={() => garden.current?.zoomBy(0.8)}>−</button>
       </div>
+      <div className="garden-hint">arraste para mover · roda do mouse para zoom · clique para inspecionar</div>
+    </section>
+  )
+}
+
+/** O criador vê tudo, inclusive o que os habitantes não sabem. */
+function CellInspector(props: { cell: PickedCell; seed: string; plants?: PlantView[]; fruits?: number[]; status?: Status }) {
+  const { cell, seed, plants, fruits, status } = props
+  const t = getTerrain(seed)
+  const plantIndex = cell.plant && plants ? plants.findIndex((p) => p.id === cell.plant!.id) : -1
+  const currentFruits = plantIndex >= 0 ? (fruits?.[plantIndex] ?? cell.plant?.fruits) : undefined
+  const sp = cell.plant ? SPECIES[cell.plant.species] : undefined
+  const temp = status ? status.weather.temperature + altitudeTempOffset(t, cell.x, cell.y) : undefined
+  return (
+    <section className="inspector">
+      <h2>
+        Célula {cell.x},{cell.y}
+      </h2>
+      <dl>
+        <dt>bioma</dt>
+        <dd>{BIOME_LABEL[cell.biome]}</dd>
+        <dt>altitude</dt>
+        <dd>{(cell.height * METERS_PER_HEIGHT).toFixed(0)} m</dd>
+        {temp !== undefined && (
+          <>
+            <dt>temperatura</dt>
+            <dd>{temp.toFixed(1)} °C</dd>
+          </>
+        )}
+        <dt>área</dt>
+        <dd>
+          {CELL_METERS} × {CELL_METERS} m
+        </dd>
+      </dl>
+      {sp && cell.plant && (
+        <>
+          <h3>
+            {sp.observerLabel} <span className="muted">({sp.id}, rótulo do observador)</span>
+          </h3>
+          <dl>
+            <dt>frutos</dt>
+            <dd>
+              {currentFruits} / {sp.maxFruits}
+            </dd>
+            <dt>aparência</dt>
+            <dd>
+              {sp.features.color}, {sp.features.pattern}, {sp.features.shape}, {sp.features.size}, {sp.features.form}
+            </dd>
+          </dl>
+          <div className="hidden-props">
+            <div className="hidden-title">propriedades ocultas · os habitantes não sabem</div>
+            nutrição {sp.hidden.nutrition} · hidratação {sp.hidden.hydration} · toxicidade {sp.hidden.toxicity}
+          </div>
+        </>
+      )}
     </section>
   )
 }
@@ -261,7 +374,3 @@ function AwayPanel({ away, onClose }: { away: Away; onClose: () => void }) {
     </div>
   )
 }
-
-type RGB = [number, number, number]
-const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * t)) as RGB
-const rgb = ([r, g, b]: RGB) => `rgb(${r}, ${g}, ${b})`

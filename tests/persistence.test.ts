@@ -80,6 +80,21 @@ describe('persistência e continuidade', () => {
     c.store.close()
   })
 
+  it('universo salvo por uma versão anterior (sem jardim) ganha o jardim ao abrir', () => {
+    const clock = fakeClock()
+    const a = openUniverse(path, clock.now)
+    const old = a.runner.sim.snapshot() as unknown as { world: Record<string, unknown> }
+    delete old.world.plants
+    delete old.world.weather
+    a.store.saveSnapshot(old as never, 'manual', clock.now())
+    a.store.close()
+    const b = openUniverse(path, clock.now)
+    expect(b.runner.sim.view.world.plants.length).toBeGreaterThan(100)
+    b.runner.runTicks(120)
+    expect(b.runner.sim.view.world.weather.temperature).toBeTypeOf('number')
+    b.store.close()
+  })
+
   it('o diário não tem buracos nem duplicatas', async () => {
     const clock = fakeClock()
     const a = openUniverse(path, clock.now)

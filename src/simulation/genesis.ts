@@ -4,6 +4,7 @@ import { Simulation } from '../core/simulation.ts'
 import type { UniverseKind, UniverseState } from '../core/state.ts'
 import { ENGINE_VERSION } from '../core/version.ts'
 import { defaultEngines } from './engines.ts'
+import { initialWorld } from '../world/world-engine.ts'
 
 export interface GenesisOptions {
   name?: string
@@ -18,11 +19,12 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
   if (kind === 'canonical' && opts.seed !== undefined) {
     throw new Error('Universo canônico não aceita semente fixa: use kind "laboratory" (VISION §5).')
   }
+  const seed = opts.seed ?? freshSeed()
   return {
     meta: {
       id: freshId('universe'),
       name: opts.name ?? 'Genesis',
-      seed: opts.seed ?? freshSeed(),
+      seed,
       engineVersion: ENGINE_VERSION,
       kind,
       createdAtReal: opts.nowReal ?? Date.now()
@@ -30,7 +32,7 @@ export function initialState(opts: GenesisOptions = {}): UniverseState {
     tick: 0,
     seqCursor: 1,
     rng: {},
-    world: { environment: { light: 0, isDaylight: false } },
+    world: initialWorld(seed),
     entities: { byId: {} }
   }
 }
@@ -64,7 +66,19 @@ export function genesis(opts: GenesisOptions = {}): { sim: Simulation; events: S
   return { sim, events: sim.drainEvents() }
 }
 
+/**
+ * Atualiza um estado salvo por uma versão anterior do motor, sem perder a
+ * história. Ex.: um universo nascido em G0 ganha o jardim ao abrir em G1.
+ */
+export function upgradeState(state: UniverseState): UniverseState {
+  const s = structuredClone(state)
+  const fresh = initialWorld(s.meta.seed)
+  s.world.weather ??= fresh.weather
+  s.world.plants ??= fresh.plants
+  return s
+}
+
 /** Retoma um universo a partir de um snapshot. */
 export function resume(state: UniverseState): Simulation {
-  return new Simulation(structuredClone(state), defaultEngines())
+  return new Simulation(upgradeState(state), defaultEngines())
 }
