@@ -16,6 +16,12 @@ export interface EngineContext<O extends SectionName> {
 
 export interface Engine<O extends SectionName = SectionName> {
   name: string
+  /**
+   * Motor dono (WORLD, ENTITY, COGNITIVE…). Um motor pode ter várias fases no
+   * tick (ex.: ENTITY antes e depois da decisão); fases do mesmo dono
+   * compartilham suas seções. Padrão: o próprio nome.
+   */
+  owner?: string
   owns: readonly O[]
   /** Roda a cada N ticks (padrão 1). Motores lentos, como cultura, usam N grande. */
   everyTicks?: number
@@ -37,10 +43,11 @@ export class Simulation {
     this.state = state
     const owners = new Map<SectionName, string>()
     for (const e of engines) {
+      const owner = e.owner ?? e.name
       for (const s of e.owns) {
         const prev = owners.get(s)
-        if (prev) throw new Error(`seção "${s}" tem dois donos: ${prev} e ${e.name}`)
-        owners.set(s, e.name)
+        if (prev && prev !== owner) throw new Error(`seção "${s}" tem dois donos: ${prev} e ${owner}`)
+        owners.set(s, owner)
       }
     }
     this.engines = engines
@@ -58,6 +65,11 @@ export class Simulation {
 
   get view(): DeepReadonly<UniverseState> {
     return this.state
+  }
+
+  /** Número que o próximo evento do diário vai receber. */
+  get nextSeq(): number {
+    return this.log.seqCursor
   }
 
   /** Emite um evento fora dos motores (Genesis, comandos do criador). */

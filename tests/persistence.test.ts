@@ -41,7 +41,7 @@ describe('persistência e continuidade', () => {
     const u = openUniverse(path, clock.now)
     expect(u.born).toBe(true)
     expect(u.store.recentEvents(10, 0.5).map((e) => e.type).sort()).toEqual(
-      ['genesis.conditions', 'genesis.environment', 'genesis.protocol']
+      ['entity.born', 'entity.born', 'genesis.conditions', 'genesis.environment', 'genesis.protocol']
     )
     u.store.close()
   })
@@ -80,6 +80,21 @@ describe('persistência e continuidade', () => {
     c.store.close()
   })
 
+  it('universo salvo por uma versão anterior (sem jardim) ganha o jardim ao abrir', () => {
+    const clock = fakeClock()
+    const a = openUniverse(path, clock.now)
+    const old = a.runner.sim.snapshot() as unknown as { world: Record<string, unknown> }
+    delete old.world.plants
+    delete old.world.weather
+    a.store.saveSnapshot(old as never, 'manual', clock.now())
+    a.store.close()
+    const b = openUniverse(path, clock.now)
+    expect(b.runner.sim.view.world.plants.length).toBeGreaterThan(100)
+    b.runner.runTicks(120)
+    expect(b.runner.sim.view.world.weather.temperature).toBeTypeOf('number')
+    b.store.close()
+  })
+
   it('o diário não tem buracos nem duplicatas', async () => {
     const clock = fakeClock()
     const a = openUniverse(path, clock.now)
@@ -92,6 +107,20 @@ describe('persistência e continuidade', () => {
     const all = b.store.eventsBetweenTicks(0, Number.MAX_SAFE_INTEGER)
     expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i + 1))
     expect(all.filter((e) => e.type === 'world.dawn')).toHaveLength(5)
+    b.store.close()
+  })
+
+  it('a crônica da ausência traz só o que aconteceu durante a ausência', async () => {
+    const clock = fakeClock()
+    const a = openUniverse(path, clock.now)
+    const genesisSeqs = new Set(a.genesisEvents.map((e) => e.seq))
+    a.runner.close() // fechado logo depois do Genesis, ainda no tick 0
+    a.store.close()
+    clock.advance(30 * 60_000) // meia hora real = 1 dia e 6 horas simulados
+    const b = openUniverse(path, clock.now)
+    const r = await runCatchUp(b, b.catchUp.ticks)
+    expect(r.chronicle.length).toBeGreaterThan(0)
+    expect(r.chronicle.filter((e) => genesisSeqs.has(e.seq))).toEqual([])
     b.store.close()
   })
 

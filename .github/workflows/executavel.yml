@@ -1,0 +1,62 @@
+# Gera o executável do Windows e o publica nas releases do repositório.
+# O Microcosmos instalado procura essas releases e se atualiza sozinho.
+name: Executável
+on:
+  push:
+    branches: [main, experimento-001]
+    paths-ignore: ['docs/**', 'branding/**', '**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: executavel
+  cancel-in-progress: false
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run typecheck
+      - run: npm test
+
+  windows:
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Número da versão
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          version="$base.${{ github.run_number }}"
+          npm version "$version" --no-git-tag-version --allow-same-version
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: Publicar a release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "v$VERSION" \
+            "dist/Microcosmos-Setup-$VERSION.exe" \
+            dist/latest.yml \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Microcosmos $VERSION" \
+            --notes "Executável gerado automaticamente a partir de ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Para instalar pela primeira vez, baixe Microcosmos-Setup-$VERSION.exe e abra. Depois disso, o próprio Microcosmos se atualiza."

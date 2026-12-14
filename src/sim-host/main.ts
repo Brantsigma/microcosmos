@@ -5,6 +5,7 @@
 import { formatSimTime, timeOf } from '../core/clock.ts'
 
 import { openUniverse, runCatchUp, type OpenedUniverse } from '../simulation/session.ts'
+import { animalViews, beingViews, mindView } from '../simulation/observer.ts'
 import type { FromHost, ToHost } from './protocol.ts'
 
 const port = process.parentPort
@@ -16,6 +17,10 @@ let universe: OpenedUniverse | undefined
 let loop: NodeJS.Timeout | undefined
 let lastReal = Date.now()
 let lastStatus = 0
+let lastFruits = 0
+let lastFruitsKey = ''
+let watching: string | null = null
+let lastMind = 0
 
 function status(): void {
   if (!universe) return
@@ -29,9 +34,31 @@ function status(): void {
       label: formatSimTime(sim.time),
       speed: universe.runner.speed,
       light: env.light,
-      isDaylight: env.isDaylight
+      isDaylight: env.isDaylight,
+      weather: {
+        raining: sim.view.world.weather.raining,
+        rainIntensity: sim.view.world.weather.rainIntensity,
+        cloudiness: sim.view.world.weather.cloudiness,
+        temperature: sim.view.world.weather.temperature
+      },
+      beings: beingViews(sim.view),
+      animals: animalViews(sim.view)
     }
   })
+}
+
+function fruits(force = false): void {
+  if (!universe) return
+  const list = universe.runner.sim.view.world.plants.map((p) => p.fruits)
+  const key = list.join(',')
+  if (!force && key === lastFruitsKey) return
+  lastFruitsKey = key
+  send({ type: 'fruits', fruits: list })
+}
+
+function mind(): void {
+  if (!universe || !watching) return
+  send({ type: 'mind', mind: mindView(universe.runner.sim.view, watching) })
 }
 
 function startLoop(): void {
@@ -44,6 +71,14 @@ function startLoop(): void {
     if (now - lastStatus >= 100) {
       status()
       lastStatus = now
+    }
+    if (now - lastMind >= 400) {
+      mind()
+      lastMind = now
+    }
+    if (now - lastFruits >= 1000) {
+      fruits()
+      lastFruits = now
     }
   }, 50)
 }
@@ -58,6 +93,7 @@ async function catchUp(ticks: number): Promise<void> {
     ticks: r.toTick - r.fromTick,
     chronicle: r.chronicle
   })
+  fruits(true)
 }
 
 async function handle(msg: ToHost): Promise<void> {
@@ -68,9 +104,10 @@ async function handle(msg: ToHost): Promise<void> {
       send({
         type: 'opened',
         born: universe.born,
-        info: { name: meta.name, seed: meta.seed, kind: meta.kind, engineVersion: meta.engineVersion },
+        info: { name: meta.name, seed: meta.seed, kind: meta.kind, engineVersion: meta.engineVersion, terrainVersion: meta.terrainVersion ?? 1 },
         catchUp: universe.catchUp,
-        chronicle: universe.store.recentEvents(200, 0).reverse()
+        chronicle: universe.store.recentEvents(200, 0).reverse(),
+        plants: universe.runner.sim.view.world.plants.map((p) => ({ id: p.id, species: p.species, x: p.x, y: p.y, fruits: p.fruits }))
       })
       if (universe.catchUp.needsConfirmation) {
         send({ type: 'catchUpConfirm', plan: universe.catchUp })
@@ -89,10 +126,16 @@ async function handle(msg: ToHost): Promise<void> {
       status()
       return
     }
+    case 'watch':
+      watching = msg.id
+      if (watching) mind()
+      return
     case 'setSpeed':
       universe?.runner.setSpeed(msg.speed)
       status()
       return
+    case 'newUniverse':
+      return // tratado pelo processo principal
     case 'close':
       if (loop) clearInterval(loop)
       if (universe) {

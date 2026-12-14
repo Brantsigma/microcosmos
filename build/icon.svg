@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="38%" r="62%">
+      <stop offset="0" stop-color="#2b3d6b"/>
+      <stop offset="0.65" stop-color="#14204a"/>
+      <stop offset="1" stop-color="#0b1430"/>
+    </radialGradient>
+    <linearGradient id="earth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a6340"/>
+      <stop offset="0.45" stop-color="#6b4a2e"/>
+      <stop offset="1" stop-color="#3f2a1a"/>
+    </linearGradient>
+    <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fbf4a"/>
+      <stop offset="1" stop-color="#5d8f2f"/>
+    </linearGradient>
+    <radialGradient id="crown" cx="40%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#7fb04a"/>
+      <stop offset="0.6" stop-color="#4c7e2a"/>
+      <stop offset="1" stop-color="#2f5a22"/>
+    </radialGradient>
+    <linearGradient id="fall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e6f4ff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#bfe0ff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="mist" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#9db4f0" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#9db4f0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="244" fill="url(#sky)"/>
+  <circle cx="256" cy="256" r="243" fill="none" stroke="#3b5088" stroke-width="3" opacity="0.7"/>
+  <g fill="#fff">
+    <circle cx="120" cy="140" r="3" opacity="0.8"/>
+    <circle cx="380" cy="118" r="2.5" opacity="0.7"/>
+    <circle cx="410" cy="200" r="2" opacity="0.6"/>
+    <circle cx="96" cy="230" r="2" opacity="0.55"/>
+    <circle cx="168" cy="92" r="2" opacity="0.6"/>
+  </g>
+  <path d="M352 96 a34 34 0 1 0 30 52 a27 27 0 1 1 -30 -52z" fill="#e9eefc" opacity="0.9"/>
+  <ellipse cx="256" cy="420" rx="190" ry="40" fill="url(#mist)"/>
+  <!-- terra recortada -->
+  <path d="M96 268 C 120 330, 190 360, 232 430 C 240 446, 262 448, 270 432 C 300 372, 380 340, 416 268 Z" fill="url(#earth)"/>
+  <path d="M112 296 C 170 312, 330 314, 400 296" fill="none" stroke="#523822" stroke-width="6" opacity="0.7"/>
+  <path d="M150 340 C 200 352, 310 352, 362 338" fill="none" stroke="#a07448" stroke-width="5" opacity="0.6"/>
+  <path d="M200 388 C 230 396, 282 396, 312 386" fill="none" stroke="#523822" stroke-width="5" opacity="0.6"/>
+  <!-- cachoeira -->
+  <path d="M378 276 C 384 310, 386 350, 384 404" fill="none" stroke="url(#fall)" stroke-width="10" stroke-linecap="round"/>
+  <!-- topo de grama -->
+  <ellipse cx="256" cy="266" rx="162" ry="48" fill="url(#grass)"/>
+  <ellipse cx="236" cy="256" rx="120" ry="28" fill="#a3cf5c" opacity="0.35"/>
+  <path d="M330 262 C 350 270, 368 274, 384 276" fill="none" stroke="#a9d8ff" stroke-width="7" stroke-linecap="round"/>
+  <!-- árvore -->
+  <path d="M244 262 L 248 196 L 262 196 L 266 262 Z" fill="#5a3d26"/>
+  <circle cx="214" cy="190" r="40" fill="url(#crown)"/>
+  <circle cx="298" cy="188" r="44" fill="url(#crown)"/>
+  <circle cx="254" cy="150" r="60" fill="url(#crown)"/>
+  <circle cx="236" cy="128" r="16" fill="#9fd06a" opacity="0.35"/>
+  <!-- pequenas pedras e arbusto -->
+  <ellipse cx="160" cy="268" rx="18" ry="9" fill="#8d9098"/>
+  <ellipse cx="190" cy="282" rx="22" ry="13" fill="#4c7e2a"/>
+</svg>

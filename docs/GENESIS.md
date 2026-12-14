@@ -142,6 +142,8 @@ GENESIS — DAY 004
 
 Cada etapa termina com algo visível e testável. **O Experiment 001 não usa LLM** (ver ARCHITECTURE §5.5).
 
+> **Estado em 13/12/2026:** G0 a G4 implementados, mais vida diária e o jardim em diorama (motor `0.6.0-diorama`, ver [VISUAL.md](VISUAL.md)). O que ficou diferente deste plano está em [EXPERIMENT-001.md](EXPERIMENT-001.md).
+
 | Etapa | Entrega | Visível |
 |---|---|---|
 | **G0 — Fundação** | núcleo (estado, relógio de passo fixo, RNG, eventos), SQLite com diário e snapshot, Electron com processo de simulação, progressão offline | um mundo vazio cujo relógio avança, inclusive com o programa fechado |

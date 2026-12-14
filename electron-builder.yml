@@ -1,0 +1,40 @@
+# Empacotamento do executável (instalador do Windows) e publicação nas releases
+# do GitHub. O build oficial roda no GitHub Actions (.github/workflows/executavel.yml).
+appId: io.github.brantsigma.microcosmos
+productName: Microcosmos
+copyright: Copyright © 2026 Brantsigma
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  artifactName: Microcosmos-Setup-${version}.${ext}
+nsis:
+  # Instala com um clique, só para o usuário (sem pedir administrador), e
+  # atualiza em silêncio depois.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Microcosmos
+  runAfterFinish: true
+  # Desinstalar não apaga os universos (ficam em %APPDATA%\microcosmos).
+  deleteAppDataOnUninstall: false
+linux:
+  # Só para testar o pacote fora do Windows.
+  target: [dir]
+  icon: build/icon.png
+  category: Science
+publish:
+  provider: github
+  owner: Brantsigma
+  repo: microcosmos
+  private: true
+  releaseType: release

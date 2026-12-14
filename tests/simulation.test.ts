@@ -15,7 +15,7 @@ describe('Genesis', () => {
   })
   it('registra o protocolo de Genesis como marco', () => {
     const { events } = genesis()
-    expect(events.map((e) => e.type)).toEqual(['genesis.protocol', 'genesis.environment', 'genesis.conditions'])
+    expect(events.map((e) => e.type)).toEqual(['genesis.protocol', 'genesis.environment', 'genesis.conditions', 'entity.born', 'entity.born'])
     expect(events.every((e) => e.relevance === 1)).toBe(true)
     expect(events[1]?.causes).toEqual([events[0]?.seq])
   })
