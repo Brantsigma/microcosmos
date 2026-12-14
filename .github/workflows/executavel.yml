@@ -55,8 +55,8 @@ jobs:
           ls -la dist
           gh release create "v$VERSION" \
             "dist/Microcosmos-Setup-$VERSION.exe" \
-            "dist/Microcosmos-Setup-$VERSION.exe.blockmap" \
             dist/latest.yml \
             --target "$GITHUB_SHA" \
+            --latest \
             --title "Microcosmos $VERSION" \
             --notes "Executável gerado automaticamente a partir de ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Para instalar pela primeira vez, baixe Microcosmos-Setup-$VERSION.exe e abra. Depois disso, o próprio Microcosmos se atualiza."

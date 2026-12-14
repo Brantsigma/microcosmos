@@ -145,6 +145,9 @@ function wire(): void {
   u.autoDownload = true
   u.autoInstallOnAppQuit = true
   u.allowDowngrade = false
+  // O download diferencial procura o .blockmap pelo nome do arquivo na URL, e no
+  // repositório privado as URLs dos arquivos são números da API: baixa inteiro.
+  u.disableDifferentialDownload = true
   u.on('checking-for-update', () => {
     if (state.kind !== 'downloading' && state.kind !== 'ready') setState({ kind: 'checking' })
   })
