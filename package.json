@@ -1,8 +1,9 @@
 {
   "name": "microcosmos",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
-  "description": "MICROCOSMOS \u2014 simulador local de civiliza\u00e7\u00e3o artificial",
+  "description": "MICROCOSMOS — simulador local de civilização artificial",
+  "author": "Brantsigma",
   "type": "module",
   "main": "out/main/index.js",
   "engines": {
@@ -12,6 +13,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
+    "dist:win": "electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "dist:dir": "electron-vite build && electron-builder --dir --publish never",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -25,14 +28,16 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "three": "^0.187.0"
+    "electron-updater": "^6.8.11"
   }
 }

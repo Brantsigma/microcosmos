@@ -61,6 +61,9 @@ export async function runCatchUp(
 ): Promise<CatchUpResult> {
   const { runner, store } = opened
   const fromTick = runner.sim.tick
+  // Eventos do próprio tick de partida que já estavam no diário (o Genesis, por
+  // exemplo) não aconteceram durante a ausência.
+  const fromSeq = runner.sim.nextSeq
   let done = 0
   while (done < ticks) {
     const n = Math.min(chunk, ticks - done)
@@ -72,5 +75,6 @@ export async function runCatchUp(
   }
   runner.checkpoint('catch-up')
   const toTick = runner.sim.tick
-  return { fromTick, toTick, chronicle: store.eventsBetweenTicks(fromTick, toTick, CHRONICLE_THRESHOLD) }
+  const chronicle = store.eventsBetweenTicks(fromTick, toTick, CHRONICLE_THRESHOLD).filter((e) => e.seq >= fromSeq)
+  return { fromTick, toTick, chronicle }
 }

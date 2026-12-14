@@ -67,6 +67,11 @@ export class Simulation {
     return this.state
   }
 
+  /** Número que o próximo evento do diário vai receber. */
+  get nextSeq(): number {
+    return this.log.seqCursor
+  }
+
   /** Emite um evento fora dos motores (Genesis, comandos do criador). */
   emit(e: NewEvent): SimEvent {
     return this.log.emit(this.state.tick, e)

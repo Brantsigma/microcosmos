@@ -110,6 +110,20 @@ describe('persistência e continuidade', () => {
     b.store.close()
   })
 
+  it('a crônica da ausência traz só o que aconteceu durante a ausência', async () => {
+    const clock = fakeClock()
+    const a = openUniverse(path, clock.now)
+    const genesisSeqs = new Set(a.genesisEvents.map((e) => e.seq))
+    a.runner.close() // fechado logo depois do Genesis, ainda no tick 0
+    a.store.close()
+    clock.advance(30 * 60_000) // meia hora real = 1 dia e 6 horas simulados
+    const b = openUniverse(path, clock.now)
+    const r = await runCatchUp(b, b.catchUp.ticks)
+    expect(r.chronicle.length).toBeGreaterThan(0)
+    expect(r.chronicle.filter((e) => genesisSeqs.has(e.seq))).toEqual([])
+    b.store.close()
+  })
+
   it('fechamento inesperado: retoma do último snapshot sem duplicar eventos', () => {
     const clock = fakeClock()
     const a = openUniverse(path, clock.now)

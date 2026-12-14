@@ -26,7 +26,7 @@ MICROCOSMOS is not designed simply as a conventional game. It is an ongoing expe
 ## Desenvolvimento
 
 Projeto privado e experimental. Documentos de base em [`docs/`](docs/):
-[VISION](docs/VISION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [GENESIS](docs/GENESIS.md) · [VISUAL](docs/VISUAL.md) · [REVIEW](docs/REVIEW.md).
+[VISION](docs/VISION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [GENESIS](docs/GENESIS.md) · [VISUAL](docs/VISUAL.md) · [EXECUTÁVEL](docs/EXECUTAVEL.md) · [REVIEW](docs/REVIEW.md).
 
 **Etapa atual: Experiment 001 completo (motor 0.6.0-diorama).** Adam e Eve vivem
 num jardim em diorama 2.5D (vale com rio, cachoeira, lago, alagado, matas,
@@ -35,7 +35,14 @@ memória, decisão, capacidades que melhoram com a prática, relações e uma
 protolinguagem que surge do jogo de nomeação. Como observar:
 [docs/EXPERIMENT-001.md](docs/EXPERIMENT-001.md).
 
-### Requisitos
+### Abrir sem mexer no código
+
+No Windows, instale o executável a partir das
+[releases](https://github.com/Brantsigma/microcosmos/releases): ele se atualiza sozinho
+a cada versão nova publicada pelo GitHub Actions. Passo a passo em
+[docs/EXECUTAVEL.md](docs/EXECUTAVEL.md).
+
+### Requisitos (para desenvolver)
 
 - Node.js 22.13 ou mais novo (recomendado: 24)
 - Windows, macOS ou Linux

@@ -6,6 +6,9 @@ implementadas, mais o bloco "vida diária" e o jardim novo em diorama
 
 ## Como começar
 
+No Windows, o jeito mais simples é o executável, que se atualiza sozinho pelo
+GitHub: veja [EXECUTAVEL.md](EXECUTAVEL.md). A partir do código:
+
 ```bash
 git pull
 npm install

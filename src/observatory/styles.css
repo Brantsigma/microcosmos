@@ -81,6 +81,23 @@ button { font: inherit; color: inherit; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .actions button { background: var(--accent); color: var(--bg); border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
 .actions button + button { background: transparent; color: var(--text); border: 1px solid var(--line); }
+/* Versão do executável e atualizações */
+.update-status { display: flex; gap: 10px; align-items: baseline; }
+.update-status:first-child { margin-left: auto; }
+.update-status button { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; cursor: pointer; text-decoration: underline dotted; }
+.update-status button:hover { color: var(--text); }
+.update-status button.attention { color: #ffe9a8; }
+.update-toast { position: fixed; right: 18px; bottom: 40px; width: min(380px, 90vw); background: var(--panel); border: 1px solid #5d5236; border-radius: 8px; padding: 12px 14px; font-size: 13px; z-index: 5; }
+.update-toast b { color: #ffe9a8; font-weight: 600; }
+.update-toast .actions { margin-top: 10px; }
+.token-panel ol { padding-left: 20px; margin: 10px 0; }
+.token-panel li { margin: 4px 0; }
+.token-panel input { width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: 12px; }
+.token-panel input:focus { outline: none; border-color: var(--accent); }
+.token-panel button.inline { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; }
+.token-panel .token-error { color: #f0a0a0; font-size: 13px; }
+.token-panel .small { font-size: 12px; }
+.actions button:disabled { opacity: 0.5; cursor: default; }
 .toast { position: fixed; right: 18px; bottom: 40px; background: #3a1616; border: 1px solid #6b2a2a; padding: 10px 14px; border-radius: 8px; cursor: pointer; }
 .garden-failed { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--text); }
 

@@ -3,6 +3,7 @@ import { CHRONICLE_THRESHOLD, type SimEvent } from '../core/events.ts'
 import type { CatchUpPlan } from '../simulation/offline.ts'
 import type { FromHost, MindView, PlantView, Status, UniverseInfo } from '../sim-host/protocol.ts'
 import { MindInspector, BeingsBar } from './MindInspector.tsx'
+import { UpdateStatus } from './Updates.tsx'
 import { GardenRenderer, type PickedCell, type Quality } from './garden/renderer.ts'
 import { SPECIES } from '../world/plants.ts'
 import { BIOME_LABEL, CELL_METERS, METERS_PER_HEIGHT, altitudeTempOffset, getTerrain } from '../world/terrain.ts'
@@ -24,6 +25,13 @@ const GENESIS_LINES = [
   'Generating initial conditions...',
   'Creating first entities...'
 ]
+
+/** Junta eventos novos à crônica sem repetir os que já estão nela (o diário numera tudo em ordem). */
+function appendEvents(prev: SimEvent[], incoming: SimEvent[]): SimEvent[] {
+  const last = prev.length > 0 ? prev[prev.length - 1]!.seq : 0
+  const fresh = incoming.filter((e) => e.seq > last)
+  return fresh.length === 0 ? prev : [...prev, ...fresh].slice(-500)
+}
 
 type Away =
   | { phase: 'confirm'; plan: CatchUpPlan }
@@ -75,13 +83,13 @@ export function App() {
           return
         case 'catchUpDone':
           if (msg.ticks >= AWAY_NOTICE_TICKS) setAway({ phase: 'done', ...msg })
-          setEvents((prev) => [...prev, ...msg.chronicle].slice(-500))
+          setEvents((prev) => appendEvents(prev, msg.chronicle))
           return
         case 'status':
           setStatus(msg.status)
           return
         case 'events':
-          setEvents((prev) => [...prev, ...msg.events].slice(-500))
+          setEvents((prev) => appendEvents(prev, msg.events))
           return
         case 'error':
           setError(msg.message)
@@ -193,6 +201,7 @@ export function App() {
             </button>
           </>
         )}
+        <UpdateStatus />
       </footer>
 
       {away && <AwayPanel away={away} onClose={() => setAway(undefined)} />}
