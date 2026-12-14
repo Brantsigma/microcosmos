@@ -1,3 +1,9 @@
+<p align="center">
+  <img src="branding/cosmicchoice-logo.webp" alt="CosmicChoice" width="160"><br>
+  Um projeto <b>CosmicChoice</b>
+</p>
+
+
 # MICROCOSMOS
 
 **Create a universe. Introduce life. Observe evolution.**
@@ -87,8 +93,3 @@ tests/          testes do motor
 ```
 
 ---
-
-<p align="center">
-  <img src="branding/cosmicchoice-logo.webp" alt="CosmicChoice" width="160"><br>
-  Um projeto <b>CosmicChoice</b>
-</p>
