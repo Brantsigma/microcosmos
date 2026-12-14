@@ -5,8 +5,7 @@ gerado no GitHub a cada atualização, e o programa instalado se atualiza sozinh
 
 ## Instalar (uma vez)
 
-1. Abra as [releases do repositório](https://github.com/Brantsigma/microcosmos/releases)
-   (com a conta do GitHub conectada, porque o repositório é privado).
+1. Abra as [releases do repositório](https://github.com/Brantsigma/microcosmos/releases).
 2. Na release mais recente, baixe `Microcosmos-Setup-<versão>.exe` e abra.
 3. O instalador não pede administrador: instala só para o seu usuário, cria o
    atalho **Microcosmos** na área de trabalho e no menu Iniciar e abre o programa.
@@ -19,10 +18,16 @@ Antes de abrir o executável pela primeira vez, feche o Microcosmos que estiver
 aberto pelo terminal (`npm run dev`), para os dois não usarem o mesmo universo
 ao mesmo tempo.
 
-## Conectar as atualizações (uma vez)
+## Atualizações
 
-Como o repositório é privado, o programa precisa de uma chave de leitura do
-GitHub (um *fine-grained personal access token*) para enxergar as versões novas.
+Com o repositório público, o programa encontra as versões novas sozinho, sem
+nenhuma configuração.
+
+### Se o repositório voltar a ser privado
+
+Aí o programa precisa de uma chave de leitura do GitHub (um *fine-grained
+personal access token*) para enxergar as versões novas, e o rodapé mostra
+**receber atualizações…**.
 
 1. No rodapé do Observatório, clique em **receber atualizações…**.
 2. Clique em **Abra a página do GitHub**. O nome, a validade (1 ano) e a

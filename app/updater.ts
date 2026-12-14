@@ -41,6 +41,7 @@ let state: UpdateState = { kind: 'dev' }
 let windowOf: () => BrowserWindow | undefined = () => undefined
 let wired = false
 let configured = false
+let usingToken = false
 let timer: ReturnType<typeof setInterval> | undefined
 
 function supported(): boolean {
@@ -145,9 +146,6 @@ function wire(): void {
   u.autoDownload = true
   u.autoInstallOnAppQuit = true
   u.allowDowngrade = false
-  // O download diferencial procura o .blockmap pelo nome do arquivo na URL, e no
-  // repositório privado as URLs dos arquivos são números da API: baixa inteiro.
-  u.disableDifferentialDownload = true
   u.on('checking-for-update', () => {
     if (state.kind !== 'downloading' && state.kind !== 'ready') setState({ kind: 'checking' })
   })
@@ -165,13 +163,28 @@ function wire(): void {
   u.on('error', (err) => {
     log('[updates] falha:', err)
     if (state.kind === 'ready') return // a versão baixada continua valendo
-    setState({ kind: 'error', ...describe(err) })
+    const problem = describe(err)
+    // Sem chave, um "não encontrado" quer dizer que o repositório voltou a ser privado.
+    if (problem.auth && !usingToken) return setState({ kind: 'needs-token' })
+    setState({ kind: 'error', ...problem })
   })
 }
 
-function configure(token: string): void {
+/**
+ * Repositório público: busca as releases sem chave. Se ele for privado, a busca
+ * usa a chave de leitura colada no Observatório.
+ */
+function configure(token: string | null): void {
   wire()
-  updater().setFeedURL({ provider: 'github', owner: REPO.owner, repo: REPO.repo, private: true, token })
+  usingToken = token !== null
+  // O download diferencial acha o .blockmap pelo nome do arquivo na URL; com a
+  // chave, as URLs são números da API e ele sempre falharia: baixa inteiro.
+  updater().disableDifferentialDownload = usingToken
+  updater().setFeedURL(
+    token
+      ? { provider: 'github', owner: REPO.owner, repo: REPO.repo, private: true, token }
+      : { provider: 'github', owner: REPO.owner, repo: REPO.repo }
+  )
   configured = true
   if (!timer) timer = setInterval(check, CHECK_EVERY_MS)
 }
@@ -233,12 +246,8 @@ export function initUpdates(getWindow: () => BrowserWindow | undefined): void {
     return
   }
   const token = readToken()
-  if (!token) {
-    state = { kind: 'needs-token' }
-    return
-  }
   if (!supported()) {
-    state = { kind: 'current', checkedAt: Date.now() }
+    state = token ? { kind: 'current', checkedAt: Date.now() } : { kind: 'needs-token' }
     return
   }
   configure(token)
