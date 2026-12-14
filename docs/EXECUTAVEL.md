@@ -12,8 +12,12 @@ gerado no GitHub a cada atualização, e o programa instalado se atualiza sozinh
    atalho **Microcosmos** na área de trabalho e no menu Iniciar e abre o programa.
 
 O instalador não tem assinatura digital, então o Windows pode mostrar "O Windows
-protegeu o computador". Clique em **Mais informações** e depois em **Executar
-assim mesmo**. Isso só acontece na primeira instalação.
+protegeu o computador" (ou "o seu PC"). Clique em **Mais informações** e depois no
+botão **Executar** (assim mesmo). Isso só acontece na primeira instalação.
+
+Antes de abrir o executável pela primeira vez, feche o Microcosmos que estiver
+aberto pelo terminal (`npm run dev`), para os dois não usarem o mesmo universo
+ao mesmo tempo.
 
 ## Conectar as atualizações (uma vez)
 
