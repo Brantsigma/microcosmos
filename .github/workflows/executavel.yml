@@ -4,7 +4,7 @@ name: Executável
 on:
   push:
     branches: [main, experimento-001]
-    paths-ignore: ['docs/**', '**/*.md']
+    paths-ignore: ['docs/**', 'branding/**', '**/*.md']
   workflow_dispatch:
 permissions:
   contents: write
